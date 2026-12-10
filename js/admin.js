@@ -1,16 +1,11 @@
 /*
  * admin.js
- * Behaviour for admin.html — two-tab passcode gate (owner vs. admin),
- * the open/closed site toggle, and the OrderBoard.
+ * Owner/admin sign-in and site controls.
  *
- * The Apps Script backend has two separate passcodes: OWNER_PASSCODE for
- * reading/updating orders, and ADMIN_PASSCODE for the site on/off switch.
- * An admin logs in with the admin passcode here, but order calls still go
- * out with the owner passcode, since that's what the backend expects.
+ * Credentials are checked by Apps Script, never by browser-side constants.
+ * The passcode stays in memory only and is revalidated by the backend for
+ * every protected operation.
  */
-
-const OWNER_PASSCODE = 'OWNER';
-const ADMIN_PASSCODE = 'ADMIN';
 
 document.addEventListener('DOMContentLoaded', function () {
   const gate = document.getElementById('gate');
@@ -20,7 +15,7 @@ document.addEventListener('DOMContentLoaded', function () {
   const siteControl = document.getElementById('site-control');
 
   let isAdmin = false;
-  let apiPasscode = ''; // passcode sent with getOrders / updateOrder
+  let apiPasscode = '';
   let siteOpen = true;
   let toggling = false;
 
@@ -37,23 +32,18 @@ document.addEventListener('DOMContentLoaded', function () {
   setupLogins();
   setupSiteToggle();
   setupLogout();
-  restoreSession();
-
-  /* ---------- Tabs ---------- */
 
   function setupTabs() {
     document.querySelectorAll('.tab').forEach(function (tab) {
       tab.addEventListener('click', function () {
-        document.querySelectorAll('.tab').forEach(function (t) { t.classList.remove('active'); });
-        document.querySelectorAll('.tab-pane').forEach(function (p) { p.classList.remove('active'); });
+        document.querySelectorAll('.tab').forEach(function (item) { item.classList.remove('active'); });
+        document.querySelectorAll('.tab-pane').forEach(function (pane) { pane.classList.remove('active'); });
         tab.classList.add('active');
         document.getElementById('tab-' + tab.dataset.tab).classList.add('active');
         gateError.textContent = '';
       });
     });
   }
-
-  /* ---------- Login ---------- */
 
   function setupLogins() {
     const ownerInput = document.getElementById('owner-passcode');
@@ -68,78 +58,17 @@ document.addEventListener('DOMContentLoaded', function () {
       loginAsAdmin(adminInput.value.trim(), adminBtn);
     });
 
-    ownerInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') ownerBtn.click(); });
-    adminInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') adminBtn.click(); });
+    ownerInput.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter') ownerBtn.click();
+    });
+    adminInput.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter') adminBtn.click();
+    });
   }
 
-  function loginAsOwner(passcode, button) {
-    if (!passcode) {
-      gateError.textContent = 'Enter your passcode.';
-      return;
-    }
-
-    button.disabled = true;
-    button.textContent = 'Checking…';
-
-    callApi('getOrders', { passcode: passcode })
-      .then(function (res) {
-        button.disabled = false;
-        button.textContent = 'Enter as Owner';
-
-        if (res.status !== 'ok') {
-          gateError.textContent = res.message || 'Wrong passcode.';
-          return;
-        }
-
-        isAdmin = false;
-        apiPasscode = passcode;
-        sessionStorage.setItem('adminGatePasscode', passcode);
-        sessionStorage.setItem('adminGateRole', '0');
-        enterDashboard(res.orders || []);
-      })
-      .catch(function () {
-        button.disabled = false;
-        button.textContent = 'Enter as Owner';
-        gateError.textContent = 'Connection error. Try again.';
-      });
-  }
-
-  function loginAsAdmin(passcode, button) {
-    if (!passcode) {
-      gateError.textContent = 'Enter your passcode.';
-      return;
-    }
-    if (passcode !== ADMIN_PASSCODE) {
-      gateError.textContent = 'Invalid passcode.';
-      return;
-    }
-
-    button.disabled = true;
-    button.textContent = 'Checking…';
-
-    // The admin passcode is only checked locally; orders are still fetched
-    // with the owner passcode because that's what the backend accepts.
-    callApi('getOrders', { passcode: OWNER_PASSCODE })
-      .then(function (res) {
-        button.disabled = false;
-        button.textContent = 'Enter as Admin';
-
-        if (res.status !== 'ok') {
-          gateError.textContent = res.message || 'Could not load orders.';
-          return;
-        }
-
-        isAdmin = true;
-        apiPasscode = OWNER_PASSCODE;
-        sessionStorage.setItem('adminGatePasscode', ADMIN_PASSCODE);
-        sessionStorage.setItem('adminGateRole', '1');
-        enterDashboard(res.orders || []);
-      })
-      .catch(function () {
-        button.disabled = false;
-        button.textContent = 'Enter as Admin';
-        gateError.textContent = 'Connection error. Try again.';
-      });
+  function setButtonBusy(button, busy, label) {
+    button.disabled = busy;
+    button.textContent = busy ? 'Checking…' : label;
   }
 
   function enterDashboard(orders) {
@@ -150,12 +79,75 @@ document.addEventListener('DOMContentLoaded', function () {
     if (isAdmin) {
       siteControl.classList.remove('hidden');
       loadSiteStatus();
+    } else {
+      siteControl.classList.add('hidden');
     }
 
-    board.setOrders(orders);
+    board.setOrders(orders || []);
   }
 
-  /* ---------- Site open/closed toggle ---------- */
+  function loginAsOwner(passcode, button) {
+    if (!passcode) {
+      gateError.textContent = 'Enter your passcode.';
+      return;
+    }
+
+    gateError.textContent = '';
+    setButtonBusy(button, true, 'Enter as Owner');
+
+    postApi('getOrders', { passcode: passcode })
+      .then(function (response) {
+        if (!response || response.status !== 'ok') {
+          gateError.textContent = (response && response.message) || 'Owner access was denied.';
+          return;
+        }
+
+        isAdmin = false;
+        apiPasscode = passcode;
+        enterDashboard(response.orders);
+      })
+      .catch(function (error) {
+        gateError.textContent = (error && error.message) || 'Could not reach the order service.';
+      })
+      .finally(function () {
+        setButtonBusy(button, false, 'Enter as Owner');
+      });
+  }
+
+  function loginAsAdmin(passcode, button) {
+    if (!passcode) {
+      gateError.textContent = 'Enter your passcode.';
+      return;
+    }
+
+    gateError.textContent = '';
+    setButtonBusy(button, true, 'Enter as Admin');
+
+    // verifyAdmin is a small server-side action added by the companion
+    // Apps Script patch. It checks the Script Property, not this browser.
+    postApi('verifyAdmin', { passcode: passcode })
+      .then(function (auth) {
+        if (!auth || auth.status !== 'ok') {
+          throw new Error((auth && auth.message) || 'Admin access was denied.');
+        }
+        return postApi('getOrders', { passcode: passcode });
+      })
+      .then(function (response) {
+        if (!response || response.status !== 'ok') {
+          throw new Error((response && response.message) || 'Could not load orders.');
+        }
+
+        isAdmin = true;
+        apiPasscode = passcode;
+        enterDashboard(response.orders);
+      })
+      .catch(function (error) {
+        gateError.textContent = (error && error.message) || 'Could not reach the order service.';
+      })
+      .finally(function () {
+        setButtonBusy(button, false, 'Enter as Admin');
+      });
+  }
 
   function setupSiteToggle() {
     const toggle = document.getElementById('site-toggle');
@@ -169,6 +161,7 @@ document.addEventListener('DOMContentLoaded', function () {
       const confirmed = window.confirm(
         wantsOpen ? 'Open the site to orders?' : 'Close the site? Customers will see a "closed" message.'
       );
+
       if (!confirmed) {
         toggle.checked = siteOpen;
         return;
@@ -177,21 +170,24 @@ document.addEventListener('DOMContentLoaded', function () {
       toggling = true;
       document.getElementById('site-status-desc').textContent = 'Updating…';
 
-      callApi('setSiteStatus', { passcode: ADMIN_PASSCODE, open: wantsOpen ? 'true' : 'false' })
-        .then(function (res) {
-          toggling = false;
-          if (res && res.status === 'ok') {
-            siteOpen = wantsOpen;
-            updateToggleUI();
-          } else {
-            toggle.checked = siteOpen;
-            document.getElementById('site-status-desc').textContent = 'Update failed.';
+      postApi('setSiteStatus', {
+        passcode: apiPasscode,
+        open: wantsOpen ? 'true' : 'false'
+      })
+        .then(function (response) {
+          if (!response || response.status !== 'ok') {
+            throw new Error((response && response.message) || 'Site status update failed.');
           }
+          siteOpen = wantsOpen;
+          updateToggleUI();
         })
-        .catch(function () {
-          toggling = false;
+        .catch(function (error) {
           toggle.checked = siteOpen;
-          document.getElementById('site-status-desc').textContent = 'Connection error.';
+          document.getElementById('site-status-desc').textContent =
+            (error && error.message) || 'Could not update site status.';
+        })
+        .finally(function () {
+          toggling = false;
         });
     });
   }
@@ -199,14 +195,16 @@ document.addEventListener('DOMContentLoaded', function () {
   function loadSiteStatus() {
     document.getElementById('site-status-desc').textContent = 'Loading…';
     callApi('getSiteStatus', {})
-      .then(function (res) {
-        if (res && res.status === 'ok') {
-          siteOpen = res.open !== false;
-          updateToggleUI();
+      .then(function (response) {
+        if (!response || response.status !== 'ok') {
+          throw new Error('The site status response was invalid.');
         }
+        siteOpen = response.open !== false;
+        updateToggleUI();
       })
-      .catch(function () {
-        document.getElementById('site-status-desc').textContent = 'Could not load status.';
+      .catch(function (error) {
+        document.getElementById('site-status-desc').textContent =
+          (error && error.message) || 'Could not load site status.';
       });
   }
 
@@ -218,35 +216,17 @@ document.addEventListener('DOMContentLoaded', function () {
       : 'Orders are paused — customers see a closed banner.';
   }
 
-  /* ---------- Logout + session restore ---------- */
-
   function setupLogout() {
     logoutBtn.addEventListener('click', function () {
-      sessionStorage.removeItem('adminGatePasscode');
-      sessionStorage.removeItem('adminGateRole');
       isAdmin = false;
       apiPasscode = '';
       dashboard.classList.add('hidden');
       gate.classList.remove('hidden');
       logoutBtn.classList.add('hidden');
+      siteControl.classList.add('hidden');
       document.getElementById('owner-passcode').value = '';
       document.getElementById('admin-passcode').value = '';
       gateError.textContent = '';
     });
-  }
-
-  function restoreSession() {
-    const storedPasscode = sessionStorage.getItem('adminGatePasscode');
-    const storedRole = sessionStorage.getItem('adminGateRole');
-    if (!storedPasscode) return;
-
-    isAdmin = storedRole === '1';
-    apiPasscode = isAdmin ? OWNER_PASSCODE : storedPasscode;
-
-    callApi('getOrders', { passcode: apiPasscode })
-      .then(function (res) {
-        if (res.status === 'ok') enterDashboard(res.orders || []);
-      })
-      .catch(function () {});
   }
 });
