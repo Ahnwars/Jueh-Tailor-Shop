@@ -171,7 +171,7 @@ OrderBoard.prototype.saveOrder = function (button) {
   button.disabled = true;
   button.textContent = 'Saving…';
 
-  callApi('updateOrder', { passcode: this.getPasscode(), orderId: orderId, status: newStatus, note: note })
+  postApi('updateOrder', { passcode: this.getPasscode(), orderId: orderId, status: newStatus, note: note })
     .then(function (res) {
       button.disabled = false;
 
@@ -184,7 +184,7 @@ OrderBoard.prototype.saveOrder = function (button) {
       order['Status'] = newStatus;
       order['Owner Note'] = note;
 
-      const original = self.allOrders.find(function (o) { return o['Order ID'] === orderId; });
+      const original = self.allOrders.find(function (o) { return (o['OrderID'] || o['Order ID']) === orderId; });
       if (original) {
         original['Status'] = newStatus;
         original['Owner Note'] = note;
@@ -204,10 +204,10 @@ OrderBoard.prototype.saveOrder = function (button) {
         button.classList.remove('saved');
       }, 2000);
     })
-    .catch(function () {
+    .catch(function (error) {
       button.disabled = false;
       button.textContent = 'Save';
-      alert('Connection error. Try again.');
+      alert((error && error.message) || 'Could not confirm the order update.');
     });
 };
 
