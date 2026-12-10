@@ -39,7 +39,7 @@ document.addEventListener('DOMContentLoaded', function () {
     loginBtn.disabled = true;
     loginBtn.textContent = 'Checking…';
 
-    callApi('getOrders', { passcode: passcode })
+    postApi('getOrders', { passcode: passcode })
       .then(function (res) {
         loginBtn.disabled = false;
         loginBtn.textContent = 'Enter';
@@ -50,13 +50,12 @@ document.addEventListener('DOMContentLoaded', function () {
         }
 
         savedPasscode = passcode;
-        sessionStorage.setItem('ownerPasscode', passcode);
         showDashboard(res.orders || []);
       })
-      .catch(function () {
+      .catch(function (error) {
         loginBtn.disabled = false;
         loginBtn.textContent = 'Enter';
-        gateError.textContent = 'Connection error. Try again.';
+        gateError.textContent = (error && error.message) || 'Could not reach the order service.';
       });
   }
 
@@ -66,7 +65,6 @@ document.addEventListener('DOMContentLoaded', function () {
   });
 
   logoutBtn.addEventListener('click', function () {
-    sessionStorage.removeItem('ownerPasscode');
     savedPasscode = '';
     dashboard.classList.add('hidden');
     gate.classList.remove('hidden');
@@ -75,18 +73,4 @@ document.addEventListener('DOMContentLoaded', function () {
     gateError.textContent = '';
   });
 
-  // Stay logged in across refreshes within the same tab session.
-  const stored = sessionStorage.getItem('ownerPasscode');
-  if (stored) {
-    savedPasscode = stored;
-    loginBtn.disabled = true;
-    callApi('getOrders', { passcode: stored })
-      .then(function (res) {
-        loginBtn.disabled = false;
-        if (res.status === 'ok') showDashboard(res.orders || []);
-      })
-      .catch(function () {
-        loginBtn.disabled = false;
-      });
-  }
 });
