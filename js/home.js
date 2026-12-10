@@ -235,61 +235,72 @@ function setupFileDrop() {
  * Because we cannot read the iframe's response, this is fire-and-forget:
  * the order is already saved; Apps Script will attach the Drive link to it.
  */
-function uploadDesignFile(file, orderId) {
-  return new Promise(function (resolve) {
-    var reader = new FileReader();
+function getAllowedDesignMime(file) {
+  const extension = String(file.name || '').split('.').pop().toLowerCase();
+  const byExtension = {
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    png: 'image/png',
+    webp: 'image/webp',
+    pdf: 'application/pdf'
+  };
+  const allowed = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+  if (allowed.indexOf(file.type) !== -1) return file.type;
+  return byExtension[extension] || '';
+}
 
-    reader.onload = function (evt) {
-      // Strip the data:mime;base64, prefix — keep only the raw base64
-      var base64Data = evt.target.result.split(',')[1];
+/**
+ * Uploads a design only after the backend has created the order and issued
+ * its one-time upload token. The backend confirms success through its JSON
+ * response; this is no longer a fire-and-forget iframe upload.
+ */
+function uploadDesignFile(file, orderId, uploadToken) {
+  return new Promise(function (resolve, reject) {
+    if (!uploadToken) {
+      reject(new Error('The server did not return the design upload authorization token.'));
+      return;
+    }
 
-      // Unique iframe name so concurrent uploads don't collide
-      var frameName = 'jt-upload-' + Date.now();
+    if (file.size > 5 * 1024 * 1024) {
+      reject(new Error('The design file exceeds the 5 MB limit.'));
+      return;
+    }
 
-      var iframe = document.createElement('iframe');
-      iframe.name = frameName;
-      iframe.style.display = 'none';
-      document.body.appendChild(iframe);
+    const mimeType = getAllowedDesignMime(file);
+    if (!mimeType) {
+      reject(new Error('Use a JPG, PNG, WEBP, or PDF design file.'));
+      return;
+    }
 
-      var form = document.createElement('form');
-      form.method  = 'POST';
-      form.action  = window.SHEETS_WEBAPP_URL || '';
-      form.target  = frameName;
-      // application/x-www-form-urlencoded so Apps Script reads e.parameter
-      form.enctype = 'application/x-www-form-urlencoded';
+    const reader = new FileReader();
 
-      var fields = {
-        action:   'uploadFile',
-        orderId:  orderId,
+    reader.onload = function (event) {
+      const encoded = String(event.target.result || '');
+      const comma = encoded.indexOf(',');
+      if (comma < 0) {
+        reject(new Error('The design file could not be read.'));
+        return;
+      }
+
+      postApi('uploadFile', {
+        orderId: orderId,
+        uploadToken: uploadToken,
         filename: file.name,
-        mimeType: file.type || 'application/octet-stream',
-        data:     base64Data
-      };
-
-      Object.keys(fields).forEach(function (key) {
-        var inp   = document.createElement('input');
-        inp.type  = 'hidden';
-        inp.name  = key;
-        inp.value = fields[key];
-        form.appendChild(inp);
-      });
-
-      document.body.appendChild(form);
-      form.submit();
-
-      // Clean up DOM after a few seconds — the POST already happened
-      setTimeout(function () {
-        if (form.parentNode)   form.parentNode.removeChild(form);
-        if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-      }, 6000);
-
-      // Resolve right away — the upload continues in the background
-      resolve();
+        mimeType: mimeType,
+        data: encoded.slice(comma + 1)
+      })
+        .then(function (response) {
+          if (!response || response.status !== 'ok') {
+            reject(new Error((response && response.message) || 'The design file could not be saved.'));
+            return;
+          }
+          resolve(response);
+        })
+        .catch(reject);
     };
 
     reader.onerror = function () {
-      // Don't block the redirect if the file can't be read
-      resolve();
+      reject(new Error('Your browser could not read the design file.'));
     };
 
     reader.readAsDataURL(file);
@@ -394,6 +405,15 @@ function setupOrderForm() {
     if (!quantity || Number(quantity) < 1) { setFieldError('quantity', 'Enter a valid quantity.'); valid = false; }
     if (deadline && deadline < phToday()) { setFieldError('deadline', 'Cannot be in the past.'); valid = false; }
 
+    const selectedDesignFile = document.getElementById('design-file').files[0];
+    if (selectedDesignFile && selectedDesignFile.size > 5 * 1024 * 1024) {
+      setFieldError('designFile', 'Maximum file size is 5 MB.');
+      valid = false;
+    } else if (selectedDesignFile && !getAllowedDesignMime(selectedDesignFile)) {
+      setFieldError('designFile', 'Use a JPG, PNG, WEBP, or PDF file.');
+      valid = false;
+    }
+
     if (!valid) return;
 
     if (!siteOpen) {
@@ -438,54 +458,73 @@ function setupOrderForm() {
   });
 
   function submitOrder(payload) {
-    callApi('newOrder', payload)
-      .then(function (res) {
-        submitting = false;
-        submitBtn.disabled = false;
-        submitBtn.textContent = 'Send Order Request';
+    const fileInput = document.getElementById('design-file');
+    const chosenFile = fileInput && fileInput.files && fileInput.files[0];
 
+    postApi('newOrder', payload)
+      .then(function (res) {
         if (!res || res.status !== 'ok') {
+          submitting = false;
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Send Order Request';
           message.className = 'form-message error show';
-          message.textContent = (res && res.message) || 'Something went wrong. Please try again.';
+          message.textContent = (res && res.message) || 'The order could not be submitted.';
           return;
         }
 
-        const orderId = res.orderId;
-        if (navigator.clipboard) {
+        const orderId = String(res.orderId || '');
+        const uploadToken = String(res.uploadToken || '');
+
+        // Lock the form after an order is created so a failed file upload
+        // cannot accidentally create a second order.
+        submitting = true;
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Order Received';
+
+        if (navigator.clipboard && orderId) {
           navigator.clipboard.writeText(orderId).catch(function () {});
         }
 
-        // If the customer attached a design file, upload it now in the
-        // background. The redirect still happens — the file upload is
-        // fire-and-forget so it never blocks the customer.
-        const fileInput = document.getElementById('design-file');
-        const chosenFile = fileInput && fileInput.files && fileInput.files[0];
+        form.reset();
+        const chosen = document.getElementById('file-chosen');
+        const dropUi = document.getElementById('file-drop-ui');
+        if (chosen) chosen.classList.add('hidden');
+        if (dropUi) dropUi.style.display = '';
 
         if (chosenFile) {
           message.className = 'form-message uploading show';
-          message.textContent = '✅ Order received! Uploading your design file…';
-          uploadDesignFile(chosenFile, orderId).then(function () {
-            redirect(orderId, payload.contact);
-          });
-        } else {
-          message.className = 'form-message success show';
-          message.innerHTML = '✅ Order received! Your ID is <strong>' + escapeHtml(orderId) + '</strong> — redirecting…';
-          redirect(orderId, payload.contact);
+          message.textContent = 'Order received. Uploading your design file…';
+
+          uploadDesignFile(chosenFile, orderId, uploadToken)
+            .then(function () {
+              message.className = 'form-message success show';
+              message.textContent = 'Order received and design file attached. Your Order ID is ' + orderId + '. Redirecting…';
+              redirect(orderId, payload.contact);
+            })
+            .catch(function (error) {
+              message.className = 'form-message error show';
+              message.textContent =
+                'Your order was received. Order ID: ' + orderId +
+                '. However, the design file was not confirmed as uploaded. Please send it through Facebook Messenger and include this Order ID. ' +
+                (error && error.message ? error.message : '');
+            });
+          return;
         }
 
-        form.reset();
-        // Clear the file drop UI after reset
-        var chosen = document.getElementById('file-chosen');
-        var dropUi = document.getElementById('file-drop-ui');
-        if (chosen) chosen.classList.add('hidden');
-        if (dropUi) dropUi.style.display = '';
+        message.className = 'form-message success show';
+        message.textContent = 'Order received. Your Order ID is ' + orderId + '. Redirecting…';
+        redirect(orderId, payload.contact);
       })
-      .catch(function () {
-        submitting = false;
-        submitBtn.disabled = false;
-        submitBtn.textContent = 'Send Order Request';
+      .catch(function (error) {
+        // A failed cross-origin response does not prove the server failed to
+        // create the order. Keep submission locked to reduce duplicate orders.
+        submitting = true;
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Check Before Retrying';
         message.className = 'form-message error show';
-        message.textContent = 'Connection error — check your network and try again.';
+        message.textContent =
+          (error && error.message ? error.message : 'The result could not be confirmed.') +
+          ' Do not submit again immediately. Check with the shop first to see whether the order was received.';
       });
   }
 
