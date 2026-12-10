@@ -52,7 +52,7 @@ document.addEventListener('DOMContentLoaded', function () {
     var isEmail = contact.indexOf('@') !== -1;
     var contactToSend = isEmail ? contact : contact.replace(/[\s\-().]/g, '');
 
-    callApi('lookupOrder', { orderId: orderId, contact: contactToSend })
+    postApi('lookupOrder', { orderId: orderId, contact: contactToSend })
       .then(function (res) {
         checkBtn.disabled = false;
         checkBtn.textContent = 'Check Status';
@@ -86,10 +86,10 @@ document.addEventListener('DOMContentLoaded', function () {
         copyBtn.classList.remove('copied');
         result.classList.add('show');
       })
-      .catch(function () {
+      .catch(function (error) {
         checkBtn.disabled = false;
         checkBtn.textContent = 'Check Status';
-        errorEl.textContent = 'Could not reach the order system. Check your connection and try again.';
+        errorEl.textContent = (error && error.message) || 'Could not complete the lookup request.';
       });
   }
 
@@ -163,7 +163,7 @@ document.addEventListener('DOMContentLoaded', function () {
     var isEmail = contact.indexOf('@') !== -1;
     var contactToSend = isEmail ? contact : contact.replace(/[\s\-().]/g, '');
 
-    callApi('recoverOrderId', { name: name, contact: contactToSend })
+    postApi('recoverOrderId', { name: name, contact: contactToSend })
       .then(function (res) {
         recoverBtn.disabled = false;
         recoverBtn.textContent = 'Find My Orders';
@@ -205,10 +205,10 @@ document.addEventListener('DOMContentLoaded', function () {
           });
         });
       })
-      .catch(function () {
+      .catch(function (error) {
         recoverBtn.disabled = false;
         recoverBtn.textContent = 'Find My Orders';
-        recoverError.textContent = 'Connection error. Try again.';
+        recoverError.textContent = (error && error.message) || 'Could not complete order recovery.';
       });
   });
 
