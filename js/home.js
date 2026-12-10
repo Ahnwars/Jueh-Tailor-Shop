@@ -229,11 +229,9 @@ function setupFileDrop() {
 }
 
 /*
- * uploadDesignFile — sends the file to Apps Script via a hidden <form> POST
- * targeting a hidden <iframe>. This sidesteps the CORS restriction on
- * cross-origin XHR/fetch while still delivering the data server-side.
- * Because we cannot read the iframe's response, this is fire-and-forget:
- * the order is already saved; Apps Script will attach the Drive link to it.
+ * uploadDesignFile — sends the file through postApi() using a hidden form
+ * and iframe. The Apps Script HTML response bridge confirms whether the
+ * server successfully attached the file before the customer is redirected.
  */
 function getAllowedDesignMime(file) {
   const extension = String(file.name || '').split('.').pop().toLowerCase();
