@@ -2,9 +2,10 @@
  * common.js
  * Shared helpers for the Jueh Tailoring frontend.
  *
- * Public, read-only site status uses JSONP GET. Every action carrying
- * customer or administrative data uses a simple POST with a text/plain
- * JSON body, which Apps Script parses from e.postData.contents.
+ * Public read-only site status uses JSONP GET. All customer and
+ * administrative operations use a form POST into a hidden iframe.
+ * Apps Script returns an HTML bridge that posts the structured response
+ * back with window.postMessage; no cross-origin fetch/CORS access is needed.
  */
 
 const SHEETS_WEBAPP_URL =
@@ -13,11 +14,14 @@ const SHEETS_WEBAPP_URL =
 window.SHEETS_WEBAPP_URL = SHEETS_WEBAPP_URL;
 
 const GET_TIMEOUT_MS = 15000;
-const POST_TIMEOUT_MS = 30000;
+const POST_TIMEOUT_MS = 45000;
+
+function makeRequestId() {
+  return 'jt_' + Date.now() + '_' + Math.random().toString(36).slice(2);
+}
 
 /**
  * JSONP is intentionally restricted to the public read-only site-status action.
- * Do not use JSONP for customer information or administrative operations.
  */
 function callApi(action, params) {
   if (action !== 'getSiteStatus') {
@@ -69,66 +73,91 @@ function callApi(action, params) {
 }
 
 /**
- * Sends a simple cross-origin POST to Apps Script.
+ * Sends a traditional URL-encoded POST into a hidden iframe.
  *
- * The body is JSON, but the content type is text/plain so the browser does
- * not send a CORS preflight. Apps Script's mergedParams_() already parses
- * JSON from e.postData.contents. Fetch follows the Content Service redirect.
+ * Apps Script's doPost(e) receives the fields in e.parameter. The backend
+ * must return an HtmlOutput bridge for _transport=iframe; that bridge sends
+ * the JSON result to this page using postMessage. The source-window and
+ * request ID checks prevent unrelated frames/messages from resolving a call.
  */
 function postApi(action, params) {
-  const payload = Object.assign({}, params || {}, { action: action });
-  const controller = new AbortController();
-  const timer = setTimeout(function () {
-    controller.abort();
-  }, POST_TIMEOUT_MS);
+  return new Promise(function (resolve, reject) {
+    const requestId = makeRequestId();
+    const frameName = 'jt_api_' + requestId;
+    const iframe = document.createElement('iframe');
+    const form = document.createElement('form');
+    let settled = false;
 
-  return fetch(SHEETS_WEBAPP_URL, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'text/plain'
-    },
-    body: JSON.stringify(payload),
-    credentials: 'omit',
-    cache: 'no-store',
-    redirect: 'follow',
-    signal: controller.signal
-  })
-    .then(function (response) {
-      if (!response.ok) {
-        throw new Error('The order service returned HTTP ' + response.status + '.');
-      }
-      return response.text();
-    })
-    .then(function (text) {
-      let data;
-      try {
-        data = JSON.parse(text);
-      } catch (err) {
-        throw new Error(
-          'The order service returned an unreadable response. Check the Apps Script deployment and browser console.'
-        );
-      }
-      if (!data || typeof data !== 'object' || Array.isArray(data)) {
-        throw new Error('The order service returned an invalid response.');
-      }
-      return data;
-    })
-    .catch(function (err) {
-      if (err && err.name === 'AbortError') {
-        throw new Error(
-          'The server did not respond within 30 seconds. The request may still have been processed, so check your orders before submitting again.'
-        );
-      }
-      if (err instanceof TypeError) {
-        throw new Error(
-          'The browser could not read the Google Apps Script response. This may be a CORS or deployment issue, not an internet connection problem.'
-        );
-      }
-      throw err;
-    })
-    .finally(function () {
-      clearTimeout(timer);
+    iframe.name = frameName;
+    iframe.title = 'Jueh Tailoring request';
+    iframe.setAttribute('aria-hidden', 'true');
+    iframe.style.cssText = 'position:absolute;width:0;height:0;border:0;left:-9999px;';
+    form.method = 'POST';
+    form.action = SHEETS_WEBAPP_URL;
+    form.target = frameName;
+    form.enctype = 'application/x-www-form-urlencoded';
+    form.acceptCharset = 'UTF-8';
+    form.style.display = 'none';
+
+    const payload = Object.assign({}, params || {}, {
+      action: action,
+      _transport: 'iframe',
+      _requestId: requestId
     });
+
+    Object.keys(payload).forEach(function (key) {
+      const input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = key;
+      input.value = payload[key] === null || payload[key] === undefined
+        ? ''
+        : String(payload[key]);
+      form.appendChild(input);
+    });
+
+    function cleanup() {
+      window.removeEventListener('message', onMessage);
+      clearTimeout(timer);
+      if (form.parentNode) form.parentNode.removeChild(form);
+      // Remove the frame after the response has been processed.
+      if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+    }
+
+    function finish(error, data) {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (error) reject(error);
+      else resolve(data);
+    }
+
+    function onMessage(event) {
+      if (event.source !== iframe.contentWindow) return;
+      const message = event.data;
+      if (!message || message.type !== 'JT_API_RESPONSE' || message.requestId !== requestId) return;
+      if (!message.payload || typeof message.payload !== 'object') {
+        finish(new Error('The order service returned an invalid response.'));
+        return;
+      }
+      finish(null, message.payload);
+    }
+
+    const timer = setTimeout(function () {
+      finish(new Error(
+        'The server response could not be confirmed within 45 seconds. The request may still have been processed. Check the Orders sheet before trying again.'
+      ));
+    }, POST_TIMEOUT_MS);
+
+    window.addEventListener('message', onMessage);
+    document.body.appendChild(iframe);
+    document.body.appendChild(form);
+
+    try {
+      form.submit();
+    } catch (error) {
+      finish(new Error('The browser could not submit the request to the order service.'));
+    }
+  });
 }
 
 /** Escapes text for insertion into HTML text nodes. */
@@ -155,10 +184,7 @@ function phToday() {
   return new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().split('T')[0];
 }
 
-/**
- * Makes every internal link do a short fade-out before navigating, so page
- * changes don't feel like a jump cut. External links and #anchors are left alone.
- */
+/** Makes every internal link do a short fade-out before navigating. */
 function enablePageTransitions() {
   document.querySelectorAll('a[href]').forEach(function (link) {
     const href = link.getAttribute('href');
