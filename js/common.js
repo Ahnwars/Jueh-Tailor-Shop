@@ -1,26 +1,35 @@
 /*
  * common.js
- * Shared helpers used on every page: talking to the Apps Script backend,
- * escaping text for safe HTML, formatting dates, and the page transition.
+ * Shared helpers for the Jueh Tailoring frontend.
+ *
+ * Public, read-only site status uses JSONP GET. Every action carrying
+ * customer or administrative data uses a simple POST with a text/plain
+ * JSON body, which Apps Script parses from e.postData.contents.
  */
 
 const SHEETS_WEBAPP_URL =
   'https://script.google.com/macros/s/AKfycbxCI7z5Q4ouI3XZhbcV2V5nKGIYe0QlGiMQnoRLzF804Zm6xoxc4QjdXFZs2IlJY0aS/exec';
 
-// Also expose on window so other scripts (home.js uploadDesignFile) can reach it
 window.SHEETS_WEBAPP_URL = SHEETS_WEBAPP_URL;
 
-const REQUEST_TIMEOUT_MS = 15000;
+const GET_TIMEOUT_MS = 15000;
+const POST_TIMEOUT_MS = 30000;
 
 /**
- * Calls the Google Apps Script backend using JSONP (GitHub Pages is static,
- * so a normal fetch would get blocked by CORS). Resolves with whatever
- * object the script responds with, or rejects after a timeout / network error.
+ * JSONP is intentionally restricted to the public read-only site-status action.
+ * Do not use JSONP for customer information or administrative operations.
  */
 function callApi(action, params) {
+  if (action !== 'getSiteStatus') {
+    return Promise.reject(new Error('This action must use the POST API.'));
+  }
+
   return new Promise(function (resolve, reject) {
     const callbackName = 'jt_cb_' + Date.now() + '_' + Math.random().toString(36).slice(2);
-    const query = Object.assign({ action: action, callback: callbackName }, params || {});
+    const query = Object.assign({}, params || {}, {
+      action: action,
+      callback: callbackName
+    });
 
     const queryString = Object.keys(query)
       .map(function (key) {
@@ -29,28 +38,29 @@ function callApi(action, params) {
       .join('&');
 
     const script = document.createElement('script');
+    let settled = false;
 
     const timer = setTimeout(function () {
-      cleanup();
-      reject(new Error('timeout'));
-    }, REQUEST_TIMEOUT_MS);
+      finish();
+      reject(new Error('The site-status service did not respond. Please refresh and try again.'));
+    }, GET_TIMEOUT_MS);
 
-    function cleanup() {
+    function finish() {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
       delete window[callbackName];
-      if (script.parentNode) {
-        script.parentNode.removeChild(script);
-      }
+      if (script.parentNode) script.parentNode.removeChild(script);
     }
 
     window[callbackName] = function (data) {
-      cleanup();
+      finish();
       resolve(data);
     };
 
     script.onerror = function () {
-      cleanup();
-      reject(new Error('network error'));
+      finish();
+      reject(new Error('Could not load the site-status service. Check the Apps Script deployment.'));
     };
 
     script.src = SHEETS_WEBAPP_URL + '?' + queryString;
@@ -58,13 +68,78 @@ function callApi(action, params) {
   });
 }
 
-/** Escapes a value for safe insertion into innerHTML. */
+/**
+ * Sends a simple cross-origin POST to Apps Script.
+ *
+ * The body is JSON, but the content type is text/plain so the browser does
+ * not send a CORS preflight. Apps Script's mergedParams_() already parses
+ * JSON from e.postData.contents. Fetch follows the Content Service redirect.
+ */
+function postApi(action, params) {
+  const payload = Object.assign({}, params || {}, { action: action });
+  const controller = new AbortController();
+  const timer = setTimeout(function () {
+    controller.abort();
+  }, POST_TIMEOUT_MS);
+
+  return fetch(SHEETS_WEBAPP_URL, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'text/plain'
+    },
+    body: JSON.stringify(payload),
+    credentials: 'omit',
+    cache: 'no-store',
+    redirect: 'follow',
+    signal: controller.signal
+  })
+    .then(function (response) {
+      if (!response.ok) {
+        throw new Error('The order service returned HTTP ' + response.status + '.');
+      }
+      return response.text();
+    })
+    .then(function (text) {
+      let data;
+      try {
+        data = JSON.parse(text);
+      } catch (err) {
+        throw new Error(
+          'The order service returned an unreadable response. Check the Apps Script deployment and browser console.'
+        );
+      }
+      if (!data || typeof data !== 'object' || Array.isArray(data)) {
+        throw new Error('The order service returned an invalid response.');
+      }
+      return data;
+    })
+    .catch(function (err) {
+      if (err && err.name === 'AbortError') {
+        throw new Error(
+          'The server did not respond within 30 seconds. The request may still have been processed, so check your orders before submitting again.'
+        );
+      }
+      if (err instanceof TypeError) {
+        throw new Error(
+          'The browser could not read the Google Apps Script response. This may be a CORS or deployment issue, not an internet connection problem.'
+        );
+      }
+      throw err;
+    })
+    .finally(function () {
+      clearTimeout(timer);
+    });
+}
+
+/** Escapes text for insertion into HTML text nodes. */
 function escapeHtml(value) {
   if (value === null || value === undefined) return '';
   return String(value)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 /** Formats a timestamp the way customers in the Philippines expect to read it. */
