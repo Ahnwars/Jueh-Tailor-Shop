@@ -32,11 +32,11 @@ function iframeResponse_(result, requestId) {
   }).replace(/</g, '\\u003c')
     .replace(/>/g, '\\u003e')
     .replace(/&/g, '\\u0026')
-    .replace(/\\u2028/g, '\\u2028')
-    .replace(/\\u2029/g, '\\u2029');
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
 
   var html = '<!doctype html><html><head><meta charset="utf-8"></head><body>' +
-    '<script>window.parent.postMessage(' + message + ', "*");<\\/script>' +
+    '<script>window.parent.postMessage(' + message + ', "*");</script>' +
     '</body></html>';
 
   return HtmlService.createHtmlOutput(html)
