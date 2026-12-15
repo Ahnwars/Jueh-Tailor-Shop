@@ -17,7 +17,8 @@ const REQUEST_TIMEOUT_MS = 15000;
  * so a normal fetch would get blocked by CORS). Resolves with whatever
  * object the script responds with, or rejects after a timeout / network error.
  */
-function callApi(action, params) {
+function callApi(action, params, timeoutOverrideMs) {
+  const timeoutMs = Math.max(1000, Number(timeoutOverrideMs) || timeoutMs);
   // getSiteStatus is the only action the backend allows over GET, so it's the
   // only one that still uses JSONP. Everything else (newOrder, lookupOrder,
   // getOrders, updateOrder, uploadFile, setSiteStatus, recoverOrderId) is
@@ -39,7 +40,7 @@ function callApi(action, params) {
       const timer = setTimeout(function () {
         cleanup();
         reject(new Error('timeout'));
-      }, REQUEST_TIMEOUT_MS);
+      }, timeoutMs);
 
       function cleanup() {
         clearTimeout(timer);
@@ -65,7 +66,7 @@ function callApi(action, params) {
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(function () { controller.abort(); }, REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(function () { controller.abort(); }, timeoutMs);
 
   return fetch(SHEETS_WEBAPP_URL, {
     method: 'POST',
