@@ -67,41 +67,44 @@ OrderBoard.prototype.render = function () {
 
   this.renderPager(pageCount);
   this.attachSaveHandlers();
+  this.loadDesignPreviews();
 };
 
 OrderBoard.prototype.renderCard = function (order, index) {
-  const status    = order['Status'] || 'New';
+  const status = order['Status'] || 'New';
   const badgeClass = status === 'Ongoing' ? 'ongoing' : status === 'Done' ? 'done' : '';
-
-  // The sheet column header is 'OrderID' (no space) — keep both spellings
-  // in case an older sheet still uses 'Order ID'.
   const orderId = order['OrderID'] || order['Order ID'] || '—';
 
-  // Design file: Apps Script stores a Google Drive URL in col M
-  const fileUrl   = order['Design File']  || '';
-  const thumbUrl  = order['Design Thumb'] || '';
-  const fileHtml = fileUrl
-    ? '<div class="order-file">' +
-        (thumbUrl
-          ? '<img class="design-thumb" src="' + escapeHtml(thumbUrl) + '" alt="Design preview" loading="lazy">'
-          : '') +
-        '<a class="file-link" href="' + escapeHtml(fileUrl) + '" target="_blank" rel="noopener">' +
-          '📎 View / Download' +
-        '</a>' +
-      '</div>'
+  const fileUrl = String(order['Design File'] || '');
+  const isDriveUrl = /^https:\/\/drive\.google\.com\//i.test(fileUrl);
+  const fileName = order['Design File Name'] || 'Customer attachment';
+  const mimeType = order['Design MIME Type'] || 'File';
+  const fileHtml = isDriveUrl
+    ? '<section class="order-attachment" data-order-id="' + escapeHtml(orderId) + '">' +
+        '<div class="attachment-heading">' +
+          '<div class="attachment-meta">' +
+            '<span class="label">Customer attachment</span>' +
+            '<strong class="attachment-name">' + escapeHtml(fileName) + '</strong>' +
+            '<span class="attachment-type">' + escapeHtml(mimeType) + '</span>' +
+          '</div>' +
+          '<a class="file-link" href="' + escapeHtml(fileUrl) + '" target="_blank" rel="noopener noreferrer">Open original file</a>' +
+        '</div>' +
+        '<div class="design-preview-shell">' +
+          '<div class="design-preview-placeholder" data-preview-placeholder>Loading private preview…</div>' +
+          '<img class="design-thumb hidden" data-order-id="' + escapeHtml(orderId) + '" alt="Customer design preview" loading="lazy">' +
+        '</div>' +
+      '</section>'
     : '';
 
-  // Extra details row — only shown if the customer filled them in
-  const sizes   = order['Sizes']          || '';
+  const sizes = order['Sizes'] || '';
   const details = order['Design Details'] || '';
-  const budget  = order['Budget Range']   || '';
-
+  const budget = order['Budget Range'] || '';
   const extraHtml =
     (sizes || details || budget)
       ? '<div class="order-extra">' +
-          (sizes   ? '<div><span class="label">Sizes</span>'   + escapeHtml(sizes)   + '</div>' : '') +
+          (sizes ? '<div><span class="label">Sizes</span>' + escapeHtml(sizes) + '</div>' : '') +
           (details ? '<div><span class="label">Details</span>' + escapeHtml(details) + '</div>' : '') +
-          (budget  ? '<div><span class="label">Budget</span>'  + escapeHtml(budget)  + '</div>' : '') +
+          (budget ? '<div><span class="label">Budget</span>' + escapeHtml(budget) + '</div>' : '') +
         '</div>'
       : '';
 
@@ -113,11 +116,11 @@ OrderBoard.prototype.renderCard = function (order, index) {
         '<span class="order-time">' + formatDate(order['Timestamp']) + '</span>' +
       '</div>' +
       '<div class="order-info">' +
-        '<div><span class="label">Name</span>'       + escapeHtml(order['Name']      || '—') + '</div>' +
-        '<div><span class="label">Contact</span>'    + escapeHtml(order['Contact']   || '—') + '</div>' +
-        '<div><span class="label">Item</span>'       + escapeHtml(order['Item Type'] || '—') + '</div>' +
-        '<div><span class="label">Qty</span>'        + escapeHtml(order['Quantity']  || '—') + '</div>' +
-        '<div><span class="label">Needed by</span>'  + escapeHtml(order['Needed By'] || '—') + '</div>' +
+        '<div><span class="label">Name</span>' + escapeHtml(order['Name'] || '—') + '</div>' +
+        '<div><span class="label">Contact</span>' + escapeHtml(order['Contact'] || '—') + '</div>' +
+        '<div><span class="label">Item</span>' + escapeHtml(order['Item Type'] || '—') + '</div>' +
+        '<div><span class="label">Qty</span>' + escapeHtml(order['Quantity'] || '—') + '</div>' +
+        '<div><span class="label">Needed by</span>' + escapeHtml(order['Needed By'] || '—') + '</div>' +
       '</div>' +
       extraHtml +
       fileHtml +
@@ -125,9 +128,9 @@ OrderBoard.prototype.renderCard = function (order, index) {
         '<div class="field">' +
           '<label>Status</label>' +
           '<select class="status-select" data-idx="' + index + '">' +
-            '<option' + (status === 'New'     ? ' selected' : '') + '>New</option>' +
+            '<option' + (status === 'New' ? ' selected' : '') + '>New</option>' +
             '<option' + (status === 'Ongoing' ? ' selected' : '') + '>Ongoing</option>' +
-            '<option' + (status === 'Done'    ? ' selected' : '') + '>Done</option>' +
+            '<option' + (status === 'Done' ? ' selected' : '') + '>Done</option>' +
           '</select>' +
         '</div>' +
         '<div class="field">' +
@@ -149,6 +152,51 @@ OrderBoard.prototype.attachSaveHandlers = function () {
   this.listEl.querySelectorAll('.btn-save').forEach(function (button) {
     button.addEventListener('click', function () {
       self.saveOrder(button);
+    });
+  });
+};
+
+OrderBoard.prototype.loadDesignPreviews = function () {
+  const attachments = Array.prototype.slice.call(
+    this.listEl.querySelectorAll('.order-attachment[data-order-id]')
+  );
+  const orderIds = attachments
+    .map(function (element) { return element.getAttribute('data-order-id'); })
+    .filter(function (orderId) { return !!orderId; });
+
+  if (!orderIds.length) return;
+
+  callApi('getDesignPreviews', {
+    passcode: this.getPasscode(),
+    orderIds: orderIds
+  }).then(function (res) {
+    const previews = res && res.status === 'ok' && Array.isArray(res.previews) ? res.previews : [];
+
+    attachments.forEach(function (attachment) {
+      const orderId = attachment.getAttribute('data-order-id');
+      const image = attachment.querySelector('.design-thumb');
+      const placeholder = attachment.querySelector('[data-preview-placeholder]');
+      const preview = previews.find(function (item) { return item.orderId === orderId; });
+
+      if (!preview || !preview.dataUrl) {
+        if (placeholder) placeholder.textContent = 'Preview unavailable. Use “Open original file” to view it.';
+        return;
+      }
+
+      image.onload = function () {
+        image.classList.remove('hidden');
+        if (placeholder) placeholder.classList.add('hidden');
+      };
+      image.onerror = function () {
+        image.classList.add('hidden');
+        if (placeholder) placeholder.textContent = 'Preview could not be displayed. Open the original file.';
+      };
+      image.src = preview.dataUrl;
+    });
+  }).catch(function () {
+    attachments.forEach(function (attachment) {
+      const placeholder = attachment.querySelector('[data-preview-placeholder]');
+      if (placeholder) placeholder.textContent = 'Preview unavailable. Check the connection or open the original file.';
     });
   });
 };
