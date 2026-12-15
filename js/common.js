@@ -18,7 +18,7 @@ const REQUEST_TIMEOUT_MS = 15000;
  * object the script responds with, or rejects after a timeout / network error.
  */
 function callApi(action, params, timeoutOverrideMs) {
-  const timeoutMs = Math.max(1000, Number(timeoutOverrideMs) || timeoutMs);
+  const timeoutMs = Math.max(1000, Number(timeoutOverrideMs) || REQUEST_TIMEOUT_MS);
   // getSiteStatus is the only action the backend allows over GET, so it's the
   // only one that still uses JSONP. Everything else (newOrder, lookupOrder,
   // getOrders, updateOrder, uploadFile, setSiteStatus, recoverOrderId) is
