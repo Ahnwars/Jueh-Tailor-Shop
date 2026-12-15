@@ -67,6 +67,7 @@ OrderBoard.prototype.render = function () {
 
   this.renderPager(pageCount);
   this.attachSaveHandlers();
+  this.attachDownloadHandlers();
   this.loadDesignPreviews();
 };
 
@@ -87,7 +88,7 @@ OrderBoard.prototype.renderCard = function (order, index) {
             '<strong class="attachment-name">' + escapeHtml(fileName) + '</strong>' +
             '<span class="attachment-type">' + escapeHtml(mimeType) + '</span>' +
           '</div>' +
-          '<a class="file-link" href="' + escapeHtml(fileUrl) + '" target="_blank" rel="noopener noreferrer">Open original file</a>' +
+          '<button type="button" class="btn-download-design" data-order-id="' + escapeHtml(orderId) + '">Download original file</button>' +
         '</div>' +
         '<div class="design-preview-shell">' +
           '<div class="design-preview-placeholder" data-preview-placeholder>Loading private preview…</div>' +
@@ -156,6 +157,102 @@ OrderBoard.prototype.attachSaveHandlers = function () {
   });
 };
 
+OrderBoard.prototype.attachDownloadHandlers = function () {
+  const self = this;
+  this.listEl.querySelectorAll('.btn-download-design').forEach(function (button) {
+    button.addEventListener('click', function () {
+      self.downloadDesignFile(button);
+    });
+  });
+};
+
+OrderBoard.prototype.downloadDesignFile = function (button) {
+  if (button.disabled) return;
+
+  const orderId = button.getAttribute('data-order-id');
+  const originalText = button.textContent;
+  button.disabled = true;
+  button.textContent = 'Preparing download…';
+
+  callApi('downloadDesignFile', {
+    passcode: this.getPasscode(),
+    orderId: orderId
+  }).then(function (res) {
+    if (!res || res.status !== 'ok' || !res.data) {
+      throw new Error((res && res.message) || 'The file could not be downloaded.');
+    }
+
+    const binary = atob(res.data);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+
+    const blob = new Blob([bytes], { type: res.mimeType || 'application/octet-stream' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = String(res.filename || 'customer-design').replace(/[\\/:*?"<>|]/g, '_');
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    link.parentNode.removeChild(link);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
+    button.textContent = 'Download started';
+  }).catch(function (error) {
+    alert(error && error.message ? error.message : 'The file could not be downloaded.');
+    button.textContent = originalText;
+  }).finally(function () {
+    button.disabled = false;
+    if (button.textContent === 'Download started') {
+      setTimeout(function () { button.textContent = originalText; }, 2500);
+    }
+  });
+};
+
+OrderBoard.prototype.openDesignPreview = function (src, filename) {
+  let modal = document.getElementById('design-preview-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'design-preview-modal';
+    modal.className = 'design-preview-modal';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-label', 'Customer design preview');
+
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'design-preview-close';
+    close.textContent = 'Close';
+    close.addEventListener('click', function () { modal.classList.remove('open'); });
+
+    const heading = document.createElement('div');
+    heading.className = 'design-preview-modal-title';
+
+    const image = document.createElement('img');
+    image.className = 'design-preview-modal-image';
+    image.alt = 'Full-size customer design preview';
+
+    modal.addEventListener('click', function (event) {
+      if (event.target === modal) modal.classList.remove('open');
+    });
+
+    modal.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape') modal.classList.remove('open');
+    });
+
+    modal.appendChild(close);
+    modal.appendChild(heading);
+    modal.appendChild(image);
+    document.body.appendChild(modal);
+  }
+
+  modal.querySelector('.design-preview-modal-title').textContent = filename;
+  modal.querySelector('.design-preview-modal-image').src = src;
+  modal.classList.add('open');
+  modal.querySelector('.design-preview-close').focus();
+};
+
 OrderBoard.prototype.loadDesignPreviews = function () {
   const attachments = Array.prototype.slice.call(
     this.listEl.querySelectorAll('.order-attachment[data-order-id]')
@@ -185,6 +282,16 @@ OrderBoard.prototype.loadDesignPreviews = function () {
 
       image.onload = function () {
         image.classList.remove('hidden');
+        image.setAttribute('role', 'button');
+        image.setAttribute('tabindex', '0');
+        image.setAttribute('aria-label', 'Enlarge customer design preview for order ' + orderId);
+        image.addEventListener('click', function () { self.openDesignPreview(image.src, preview.filename || 'Customer design'); });
+        image.addEventListener('keydown', function (event) {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            self.openDesignPreview(image.src, preview.filename || 'Customer design');
+          }
+        });
         if (placeholder) placeholder.classList.add('hidden');
       };
       image.onerror = function () {
