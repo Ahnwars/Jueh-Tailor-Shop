@@ -229,68 +229,133 @@ function setupFileDrop() {
 }
 
 /*
- * uploadDesignFile — sends the file to Apps Script via a hidden <form> POST
- * targeting a hidden <iframe>. This sidesteps the CORS restriction on
- * cross-origin XHR/fetch while still delivering the data server-side.
- * Because we cannot read the iframe's response, this is fire-and-forget:
- * the order is already saved; Apps Script will attach the Drive link to it.
+ * Uploads a design through a hidden iframe and waits for Apps Script to
+ * acknowledge the result through postMessage. The original Drive file stays private.
  */
+function getUploadMimeType(file) {
+  if (!file) return '';
+  var allowed = {
+    'image/jpeg': true,
+    'image/png': true,
+    'image/webp': true,
+    'application/pdf': true
+  };
+  if (allowed[file.type]) return file.type;
+
+  var extension = String(file.name || '').split('.').pop().toLowerCase();
+  var byExtension = {
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    png: 'image/png',
+    webp: 'image/webp',
+    pdf: 'application/pdf'
+  };
+  return byExtension[extension] || '';
+}
+
 function uploadDesignFile(file, orderId, uploadToken) {
-  return new Promise(function (resolve) {
+  return new Promise(function (resolve, reject) {
+    var mimeType = getUploadMimeType(file);
+    if (!mimeType) {
+      reject(new Error('Unsupported file type.'));
+      return;
+    }
+    if (!uploadToken) {
+      reject(new Error('Missing upload authorization.'));
+      return;
+    }
+
     var reader = new FileReader();
 
     reader.onload = function (evt) {
-      // Strip the data:mime;base64, prefix — keep only the raw base64
-      var base64Data = evt.target.result.split(',')[1];
+      var dataUrl = String(evt.target.result || '');
+      var comma = dataUrl.indexOf(',');
+      if (comma < 0) {
+        reject(new Error('Could not read the selected file.'));
+        return;
+      }
 
-      // Unique iframe name so concurrent uploads don't collide
-      var frameName = 'jt-upload-' + Date.now();
-
+      var base64Data = dataUrl.slice(comma + 1);
+      var requestId = 'jt_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 12);
+      var frameName = 'jt_upload_' + requestId;
       var iframe = document.createElement('iframe');
       iframe.name = frameName;
+      iframe.title = 'Secure design upload';
       iframe.style.display = 'none';
-      document.body.appendChild(iframe);
 
       var form = document.createElement('form');
-      form.method  = 'POST';
-      form.action  = window.SHEETS_WEBAPP_URL || '';
-      form.target  = frameName;
-      // application/x-www-form-urlencoded so Apps Script reads e.parameter
+      form.method = 'POST';
+      form.action = window.SHEETS_WEBAPP_URL || '';
+      form.target = frameName;
       form.enctype = 'application/x-www-form-urlencoded';
+      form.style.display = 'none';
 
       var fields = {
-        action:      'uploadFile',
-        orderId:     orderId,
+        action: 'uploadFile',
+        responseMode: 'iframe',
+        requestId: requestId,
+        orderId: orderId,
         uploadToken: uploadToken,
-        filename:    file.name,
-        mimeType:    file.type || 'application/octet-stream',
-        data:        base64Data
+        filename: file.name,
+        mimeType: mimeType,
+        data: base64Data
       };
 
       Object.keys(fields).forEach(function (key) {
-        var inp   = document.createElement('input');
-        inp.type  = 'hidden';
-        inp.name  = key;
-        inp.value = fields[key];
-        form.appendChild(inp);
+        var input = document.createElement('input');
+        input.type = 'hidden';
+        input.name = key;
+        input.value = fields[key];
+        form.appendChild(input);
       });
 
-      document.body.appendChild(form);
-      form.submit();
+      var finished = false;
+      var timer;
 
-      // Clean up DOM after a few seconds — the POST already happened
-      setTimeout(function () {
-        if (form.parentNode)   form.parentNode.removeChild(form);
+      function cleanup() {
+        window.removeEventListener('message', onMessage);
+        if (timer) clearTimeout(timer);
+        if (form.parentNode) form.parentNode.removeChild(form);
         if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-      }, 6000);
+      }
 
-      // Resolve right away — the upload continues in the background
-      resolve();
+      function finish(error, result) {
+        if (finished) return;
+        finished = true;
+        cleanup();
+        if (error) reject(error);
+        else resolve(result);
+      }
+
+      function onMessage(event) {
+        if (event.source !== iframe.contentWindow) return;
+        var data = event.data;
+        if (!data || data.type !== 'jt-upload-result' || data.requestId !== requestId) return;
+
+        if (data.result && data.result.status === 'ok') {
+          finish(null, data.result);
+        } else {
+          finish(new Error((data.result && data.result.message) || 'The design upload failed.'));
+        }
+      }
+
+      window.addEventListener('message', onMessage);
+      timer = setTimeout(function () {
+        finish(new Error('The upload timed out. You can retry it without creating another order.'));
+      }, 90000);
+
+      document.body.appendChild(iframe);
+      document.body.appendChild(form);
+
+      try {
+        form.submit();
+      } catch (error) {
+        finish(new Error('The upload could not be started.'));
+      }
     };
 
     reader.onerror = function () {
-      // Don't block the redirect if the file can't be read
-      resolve();
+      reject(new Error('The selected file could not be read.'));
     };
 
     reader.readAsDataURL(file);
@@ -383,6 +448,8 @@ function setupOrderForm() {
     const itemType = document.getElementById('itemType').value;
     const quantity = document.getElementById('quantity').value.trim();
     const deadline = document.getElementById('deadline').value;
+    const designFileInput = document.getElementById('design-file');
+    const selectedDesignFile = designFileInput && designFileInput.files && designFileInput.files[0];
 
     let valid = true;
     if (!name) { setFieldError('name', 'Required.'); valid = false; }
@@ -394,6 +461,15 @@ function setupOrderForm() {
     if (!itemType) { setFieldError('itemType', 'Required.'); valid = false; }
     if (!quantity || Number(quantity) < 1) { setFieldError('quantity', 'Enter a valid quantity.'); valid = false; }
     if (deadline && deadline < phToday()) { setFieldError('deadline', 'Cannot be in the past.'); valid = false; }
+    if (selectedDesignFile && selectedDesignFile.size > 5 * 1024 * 1024) {
+      document.getElementById('designFile-error').textContent = 'File must be 5 MB or smaller.';
+      designFileInput.classList.add('invalid');
+      valid = false;
+    } else if (selectedDesignFile && !getUploadMimeType(selectedDesignFile)) {
+      document.getElementById('designFile-error').textContent = 'Upload a JPG, PNG, WEBP, or PDF file.';
+      designFileInput.classList.add('invalid');
+      valid = false;
+    }
 
     if (!valid) return;
 
@@ -441,11 +517,10 @@ function setupOrderForm() {
   function submitOrder(payload) {
     callApi('newOrder', payload)
       .then(function (res) {
-        submitting = false;
-        submitBtn.disabled = false;
-        submitBtn.textContent = 'Send Order Request';
-
         if (!res || res.status !== 'ok') {
+          submitting = false;
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Send Order Request';
           message.className = 'form-message error show';
           message.textContent = (res && res.message) || 'Something went wrong. Please try again.';
           return;
@@ -456,30 +531,27 @@ function setupOrderForm() {
           navigator.clipboard.writeText(orderId).catch(function () {});
         }
 
-        // If the customer attached a design file, upload it now in the
-        // background. The redirect still happens — the file upload is
-        // fire-and-forget so it never blocks the customer.
         const fileInput = document.getElementById('design-file');
         const chosenFile = fileInput && fileInput.files && fileInput.files[0];
 
-        if (chosenFile) {
-          message.className = 'form-message uploading show';
-          message.textContent = '✅ Order received! Uploading your design file…';
-          uploadDesignFile(chosenFile, orderId, res.uploadToken).then(function () {
-            redirect(orderId, payload.contact);
-          });
-        } else {
-          message.className = 'form-message success show';
-          message.innerHTML = '✅ Order received! Your ID is <strong>' + escapeHtml(orderId) + '</strong> — redirecting…';
-          redirect(orderId, payload.contact);
+        if (!chosenFile) {
+          finishOrder(orderId, payload.contact);
+          return;
         }
 
-        form.reset();
-        // Clear the file drop UI after reset
-        var chosen = document.getElementById('file-chosen');
-        var dropUi = document.getElementById('file-drop-ui');
-        if (chosen) chosen.classList.add('hidden');
-        if (dropUi) dropUi.style.display = '';
+        // Keep the form and selected file intact until the server confirms storage.
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Uploading design…';
+        message.className = 'form-message uploading show';
+        message.textContent = 'Order received. Uploading your design file…';
+
+        uploadDesignFile(chosenFile, orderId, res.uploadToken)
+          .then(function () {
+            finishOrder(orderId, payload.contact);
+          })
+          .catch(function () {
+            showUploadRetry(chosenFile, orderId, res.uploadToken, payload.contact);
+          });
       })
       .catch(function () {
         submitting = false;
@@ -488,6 +560,45 @@ function setupOrderForm() {
         message.className = 'form-message error show';
         message.textContent = 'Connection error — check your network and try again.';
       });
+  }
+
+  function showUploadRetry(file, orderId, uploadToken, contact) {
+    message.className = 'form-message error show';
+    message.textContent = 'Your order ' + orderId + ' was received, but the design file was not confirmed. Retry the upload below.';
+
+    var retryButton = document.createElement('button');
+    retryButton.type = 'button';
+    retryButton.className = 'btn btn-line upload-retry';
+    retryButton.textContent = 'Retry design upload';
+    message.appendChild(retryButton);
+
+    retryButton.addEventListener('click', function () {
+      if (retryButton.disabled) return;
+      retryButton.disabled = true;
+      retryButton.textContent = 'Uploading…';
+      uploadDesignFile(file, orderId, uploadToken)
+        .then(function () {
+          finishOrder(orderId, contact);
+        })
+        .catch(function () {
+          retryButton.disabled = false;
+          retryButton.textContent = 'Retry design upload';
+        });
+    });
+  }
+
+  function finishOrder(orderId, contact) {
+    form.reset();
+    var chosen = document.getElementById('file-chosen');
+    var dropUi = document.getElementById('file-drop-ui');
+    if (chosen) chosen.classList.add('hidden');
+    if (dropUi) dropUi.style.display = '';
+
+    message.className = 'form-message success show';
+    message.textContent = 'Order received! Your ID is ' + orderId + '. Redirecting to tracking…';
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Order received';
+    redirect(orderId, contact);
   }
 
   function redirect(orderId, contact) {
