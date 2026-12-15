@@ -486,3 +486,92 @@ main {
   transition: opacity .15s;
 }
 .design-thumb:hover { opacity: .85; }
+
+
+/* ── Private customer design attachments ── */
+
+.order-attachment {
+  margin: 0 0 16px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--page);
+}
+
+.attachment-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.attachment-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 3px;
+}
+
+.attachment-name {
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+
+.attachment-type {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.order-attachment .file-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 7px 11px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.order-attachment .file-link:hover {
+  border-color: var(--focus);
+}
+
+.design-preview-shell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 110px;
+  max-height: 260px;
+  overflow: hidden;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.design-thumb {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: 250px;
+  object-fit: contain;
+  border: 0;
+  border-radius: 4px;
+  margin: 0 auto;
+}
+
+.design-preview-placeholder {
+  padding: 18px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.upload-retry {
+  display: block;
+  margin: 12px auto 0;
+}
