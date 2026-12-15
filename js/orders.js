@@ -254,6 +254,7 @@ OrderBoard.prototype.openDesignPreview = function (src, filename) {
 };
 
 OrderBoard.prototype.loadDesignPreviews = function () {
+  const self = this;
   const attachments = Array.prototype.slice.call(
     this.listEl.querySelectorAll('.order-attachment[data-order-id]')
   );
@@ -276,7 +277,7 @@ OrderBoard.prototype.loadDesignPreviews = function () {
       const preview = previews.find(function (item) { return item.orderId === orderId; });
 
       if (!preview || !preview.dataUrl) {
-        if (placeholder) placeholder.textContent = 'Preview unavailable. Use “Open original file” to view it.';
+        if (placeholder) placeholder.textContent = 'Preview unavailable. Use “Download original file” to open it.';
         return;
       }
 
@@ -296,7 +297,7 @@ OrderBoard.prototype.loadDesignPreviews = function () {
       };
       image.onerror = function () {
         image.classList.add('hidden');
-        if (placeholder) placeholder.textContent = 'Preview could not be displayed. Open the original file.';
+        if (placeholder) placeholder.textContent = 'Preview could not be displayed. Download the original file.';
       };
       image.src = preview.dataUrl;
     });
