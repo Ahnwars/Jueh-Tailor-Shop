@@ -264,6 +264,10 @@ function uploadDesignFile(file, orderId, uploadToken) {
       reject(new Error('Missing upload authorization.'));
       return;
     }
+    if (file.size > 5 * 1024 * 1024) {
+      reject(new Error('File is too large. Maximum size is 5 MB.'));
+      return;
+    }
 
     var reader = new FileReader();
 
@@ -276,82 +280,24 @@ function uploadDesignFile(file, orderId, uploadToken) {
       }
 
       var base64Data = dataUrl.slice(comma + 1);
-      var requestId = 'jt_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 12);
-      var frameName = 'jt_upload_' + requestId;
-      var iframe = document.createElement('iframe');
-      iframe.name = frameName;
-      iframe.title = 'Secure design upload';
-      iframe.style.display = 'none';
 
-      var form = document.createElement('form');
-      form.method = 'POST';
-      form.action = window.SHEETS_WEBAPP_URL || '';
-      form.target = frameName;
-      form.enctype = 'application/x-www-form-urlencoded';
-      form.style.display = 'none';
-
-      var fields = {
-        action: 'uploadFile',
-        responseMode: 'iframe',
-        requestId: requestId,
+      // Use the same JSON POST transport as newOrder. The Apps Script backend
+      // already parses JSON request bodies, so no cross-origin iframe handshake
+      // or postMessage response is required.
+      callApi('uploadFile', {
         orderId: orderId,
         uploadToken: uploadToken,
         filename: file.name,
         mimeType: mimeType,
         data: base64Data
-      };
-
-      Object.keys(fields).forEach(function (key) {
-        var input = document.createElement('input');
-        input.type = 'hidden';
-        input.name = key;
-        input.value = fields[key];
-        form.appendChild(input);
-      });
-
-      var finished = false;
-      var timer;
-
-      function cleanup() {
-        window.removeEventListener('message', onMessage);
-        if (timer) clearTimeout(timer);
-        if (form.parentNode) form.parentNode.removeChild(form);
-        if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-      }
-
-      function finish(error, result) {
-        if (finished) return;
-        finished = true;
-        cleanup();
-        if (error) reject(error);
-        else resolve(result);
-      }
-
-      function onMessage(event) {
-        if (event.source !== iframe.contentWindow) return;
-        var data = event.data;
-        if (!data || data.type !== 'jt-upload-result' || data.requestId !== requestId) return;
-
-        if (data.result && data.result.status === 'ok') {
-          finish(null, data.result);
-        } else {
-          finish(new Error((data.result && data.result.message) || 'The design upload failed.'));
+      }, 90000).then(function (res) {
+        if (!res || res.status !== 'ok') {
+          throw new Error((res && res.message) || 'The server did not confirm the design upload.');
         }
-      }
-
-      window.addEventListener('message', onMessage);
-      timer = setTimeout(function () {
-        finish(new Error('The upload timed out. You can retry it without creating another order.'));
-      }, 90000);
-
-      document.body.appendChild(iframe);
-      document.body.appendChild(form);
-
-      try {
-        form.submit();
-      } catch (error) {
-        finish(new Error('The upload could not be started.'));
-      }
+        resolve(res);
+      }).catch(function (error) {
+        reject(error);
+      });
     };
 
     reader.onerror = function () {
@@ -549,8 +495,8 @@ function setupOrderForm() {
           .then(function () {
             finishOrder(orderId, payload.contact);
           })
-          .catch(function () {
-            showUploadRetry(chosenFile, orderId, res.uploadToken, payload.contact);
+          .catch(function (error) {
+            showUploadRetry(chosenFile, orderId, res.uploadToken, payload.contact, error);
           });
       })
       .catch(function () {
@@ -562,9 +508,13 @@ function setupOrderForm() {
       });
   }
 
-  function showUploadRetry(file, orderId, uploadToken, contact) {
+  function showUploadRetry(file, orderId, uploadToken, contact, uploadError) {
     message.className = 'form-message error show';
-    message.textContent = 'Your order ' + orderId + ' was received, but the design file was not confirmed. Retry the upload below.';
+    var errorText = document.createElement('span');
+    errorText.className = 'upload-error-text';
+    errorText.textContent = 'Your order ' + orderId + ' was received, but the design upload failed: ' +
+      ((uploadError && uploadError.message) || 'The server did not confirm the upload.') + ' You can retry below.';
+    message.appendChild(errorText);
 
     var retryButton = document.createElement('button');
     retryButton.type = 'button';
@@ -580,9 +530,11 @@ function setupOrderForm() {
         .then(function () {
           finishOrder(orderId, contact);
         })
-        .catch(function () {
+        .catch(function (error) {
           retryButton.disabled = false;
           retryButton.textContent = 'Retry design upload';
+          errorText.textContent = 'Your order ' + orderId + ' was received, but the design upload failed: ' +
+            ((error && error.message) || 'The server did not confirm the upload.') + ' You can retry below.';
         });
     });
   }
