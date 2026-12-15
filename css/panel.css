@@ -575,3 +575,90 @@ main {
   display: block;
   margin: 12px auto 0;
 }
+
+
+.order-attachment .btn-download-design {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 7px 11px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.order-attachment .btn-download-design:hover {
+  border-color: var(--focus);
+}
+
+.order-attachment .btn-download-design:disabled {
+  opacity: .6;
+  cursor: wait;
+}
+
+.design-thumb[role="button"] {
+  cursor: zoom-in;
+}
+
+.design-preview-modal {
+  display: none;
+  position: fixed;
+  z-index: 10000;
+  inset: 0;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 12px;
+  padding: 24px;
+  background: rgba(0, 0, 0, .88);
+}
+
+.design-preview-modal.open {
+  display: flex;
+}
+
+.design-preview-modal-title {
+  max-width: min(900px, 100%);
+  color: #fff;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.design-preview-modal-image {
+  display: block;
+  max-width: min(1100px, 94vw);
+  max-height: 78vh;
+  object-fit: contain;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.design-preview-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  padding: 9px 14px;
+  border: 1px solid rgba(255,255,255,.5);
+  border-radius: 5px;
+  background: rgba(255,255,255,.12);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+@media (max-width: 600px) {
+  .design-preview-modal {
+    padding: 12px;
+  }
+
+  .design-preview-modal-image {
+    max-width: 96vw;
+    max-height: 78vh;
+  }
+}
