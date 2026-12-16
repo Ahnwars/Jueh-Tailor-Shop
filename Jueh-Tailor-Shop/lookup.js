@@ -24,69 +24,6 @@ document.addEventListener('DOMContentLoaded', function () {
   var recoverResults = document.getElementById('recover-results');
 
   var lastOrderId = '';
-  var lastContact = '';
-
-  var chatThread = document.getElementById('chat-thread');
-  var chatInput  = document.getElementById('chat-input');
-  var chatSend   = document.getElementById('chat-send');
-  var chatError  = document.getElementById('chat-error');
-  var chatTimer  = null;
-
-  /* ── messaging ── */
-
-  function loadChat() {
-    if (!lastOrderId) return;
-    callApi('customerGetMessages', { orderId: lastOrderId, contact: lastContact })
-      .then(function (res) {
-        if (!res || res.status !== 'ok') return;
-        var atBottom = !chatThread.dataset.loaded ||
-          chatThread.scrollHeight - chatThread.scrollTop - chatThread.clientHeight < 40;
-        chatThread.innerHTML = renderThread(res.messages, 'customer');
-        chatThread.dataset.loaded = '1';
-        if (atBottom) chatThread.scrollTop = chatThread.scrollHeight;
-      })
-      .catch(function () {});
-  }
-
-  function startChat() {
-    chatThread.innerHTML = '';
-    delete chatThread.dataset.loaded;
-    chatError.textContent = '';
-    loadChat();
-    clearInterval(chatTimer);
-    chatTimer = setInterval(function () { if (!document.hidden) loadChat(); }, 20000);
-  }
-
-  function sendChat() {
-    var text = chatInput.value.trim();
-    chatError.textContent = '';
-    if (!text || chatSend.disabled) return;
-
-    chatSend.disabled = true;
-    chatSend.textContent = 'Sending…';
-
-    callApi('customerSendMessage', { orderId: lastOrderId, contact: lastContact, text: text })
-      .then(function (res) {
-        chatSend.disabled = false;
-        chatSend.textContent = 'Send';
-        if (!res || res.status !== 'ok') {
-          chatError.textContent = (res && res.message) || 'Could not send your message.';
-          return;
-        }
-        chatInput.value = '';
-        loadChat();
-      })
-      .catch(function () {
-        chatSend.disabled = false;
-        chatSend.textContent = 'Send';
-        chatError.textContent = 'Connection error. Please try again.';
-      });
-  }
-
-  chatSend.addEventListener('click', sendChat);
-  chatInput.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); }
-  });
 
   /* ── helpers ── */
 
@@ -127,7 +64,6 @@ document.addEventListener('DOMContentLoaded', function () {
 
         var order = res.order;
         lastOrderId = orderId;
-        lastContact = contactToSend;
 
         var status = order['Status'] || 'New';
         var badgeClass = status === 'Ongoing' ? 'ongoing' : status === 'Done' ? 'done' : '';
@@ -137,7 +73,7 @@ document.addEventListener('DOMContentLoaded', function () {
           detailRow('Item',       order['Item Type']) +
           detailRow('Quantity',   String(order['Quantity'] || '—')) +
           detailRow('Ordered on', formatDate(order['Timestamp'])) +
-          detailRow('Needed by',  formatDay(order['Needed By']));
+          detailRow('Needed by',  order['Needed By']);
 
         if (order['Owner Note']) {
           noteBox.classList.remove('hidden');
@@ -149,7 +85,6 @@ document.addEventListener('DOMContentLoaded', function () {
         copyBtn.textContent = 'Copy Order ID';
         copyBtn.classList.remove('copied');
         result.classList.add('show');
-        startChat();
       })
       .catch(function () {
         checkBtn.disabled = false;

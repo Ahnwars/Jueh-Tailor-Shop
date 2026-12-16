@@ -9,6 +9,9 @@
  * out with the owner passcode, since that's what the backend expects.
  */
 
+const OWNER_PASSCODE = 'OWNER';
+const ADMIN_PASSCODE = 'ADMIN';
+
 document.addEventListener('DOMContentLoaded', function () {
   const gate = document.getElementById('gate');
   const dashboard = document.getElementById('dashboard');
@@ -106,26 +109,29 @@ document.addEventListener('DOMContentLoaded', function () {
       gateError.textContent = 'Enter your passcode.';
       return;
     }
+    if (passcode !== ADMIN_PASSCODE) {
+      gateError.textContent = 'Invalid passcode.';
+      return;
+    }
 
     button.disabled = true;
     button.textContent = 'Checking…';
 
-    // The backend accepts either OWNER_PASSCODE or ADMIN_PASSCODE for
-    // getOrders, so the real admin passcode the user typed works here too.
-    // It's then reused for setSiteStatus, which requires the real admin one.
-    callApi('getOrders', { passcode: passcode })
+    // The admin passcode is only checked locally; orders are still fetched
+    // with the owner passcode because that's what the backend accepts.
+    callApi('getOrders', { passcode: OWNER_PASSCODE })
       .then(function (res) {
         button.disabled = false;
         button.textContent = 'Enter as Admin';
 
         if (res.status !== 'ok') {
-          gateError.textContent = res.message || 'Invalid passcode.';
+          gateError.textContent = res.message || 'Could not load orders.';
           return;
         }
 
         isAdmin = true;
-        apiPasscode = passcode;
-        sessionStorage.setItem('adminGatePasscode', passcode);
+        apiPasscode = OWNER_PASSCODE;
+        sessionStorage.setItem('adminGatePasscode', ADMIN_PASSCODE);
         sessionStorage.setItem('adminGateRole', '1');
         enterDashboard(res.orders || []);
       })
@@ -171,7 +177,7 @@ document.addEventListener('DOMContentLoaded', function () {
       toggling = true;
       document.getElementById('site-status-desc').textContent = 'Updating…';
 
-      callApi('setSiteStatus', { passcode: apiPasscode, open: wantsOpen ? 'true' : 'false' })
+      callApi('setSiteStatus', { passcode: ADMIN_PASSCODE, open: wantsOpen ? 'true' : 'false' })
         .then(function (res) {
           toggling = false;
           if (res && res.status === 'ok') {
@@ -235,7 +241,7 @@ document.addEventListener('DOMContentLoaded', function () {
     if (!storedPasscode) return;
 
     isAdmin = storedRole === '1';
-    apiPasscode = storedPasscode;
+    apiPasscode = isAdmin ? OWNER_PASSCODE : storedPasscode;
 
     callApi('getOrders', { passcode: apiPasscode })
       .then(function (res) {

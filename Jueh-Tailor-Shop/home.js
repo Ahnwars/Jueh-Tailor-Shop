@@ -235,7 +235,7 @@ function setupFileDrop() {
  * Because we cannot read the iframe's response, this is fire-and-forget:
  * the order is already saved; Apps Script will attach the Drive link to it.
  */
-function uploadDesignFile(file, orderId, uploadToken) {
+function uploadDesignFile(file, orderId) {
   return new Promise(function (resolve) {
     var reader = new FileReader();
 
@@ -259,12 +259,11 @@ function uploadDesignFile(file, orderId, uploadToken) {
       form.enctype = 'application/x-www-form-urlencoded';
 
       var fields = {
-        action:      'uploadFile',
-        orderId:     orderId,
-        uploadToken: uploadToken,
-        filename:    file.name,
-        mimeType:    file.type || 'application/octet-stream',
-        data:        base64Data
+        action:   'uploadFile',
+        orderId:  orderId,
+        filename: file.name,
+        mimeType: file.type || 'application/octet-stream',
+        data:     base64Data
       };
 
       Object.keys(fields).forEach(function (key) {
@@ -297,117 +296,6 @@ function uploadDesignFile(file, orderId, uploadToken) {
   });
 }
 
-/* ---------- Team roster ---------- */
-
-function setupRoster() {
-  const rowsEl = document.getElementById('roster-rows');
-  const headEl = document.getElementById('roster-head');
-  const summaryEl = document.getElementById('roster-summary');
-  const errorEl = document.getElementById('roster-error');
-  const quantityEl = document.getElementById('quantity');
-
-  function sizeOptions() {
-    function opts(list) {
-      return list.map(function (v) { return '<option value="' + v + '">' + sizeLabel(v) + '</option>'; }).join('');
-    }
-    return '<option value="">Size</option>' +
-      '<optgroup label="Kids">' + opts(ROSTER_KID_SIZES) + '</optgroup>' +
-      '<optgroup label="Adult">' + opts(ROSTER_ADULT_SIZES) + '</optgroup>';
-  }
-
-  function addRow(focus) {
-    const row = document.createElement('div');
-    row.className = 'roster-row';
-    row.innerHTML =
-      '<input type="text" class="r-name" maxlength="40" placeholder="Name" autocomplete="off" aria-label="Name on jersey">' +
-      '<input type="text" class="r-num" maxlength="3" inputmode="numeric" placeholder="No." autocomplete="off" aria-label="Jersey number">' +
-      '<select class="r-size" aria-label="Size">' + sizeOptions() + '</select>' +
-      '<button type="button" class="r-remove" aria-label="Remove player">✕</button>';
-    rowsEl.appendChild(row);
-    if (focus) row.querySelector('.r-name').focus();
-  }
-
-  /** Rows the customer actually filled in (completely empty rows are ignored). */
-  function read() {
-    return Array.prototype.map.call(rowsEl.querySelectorAll('.roster-row'), function (row) {
-      return {
-        el: row,
-        name: row.querySelector('.r-name').value.trim(),
-        number: row.querySelector('.r-num').value.trim(),
-        size: row.querySelector('.r-size').value
-      };
-    }).filter(function (r) { return r.name || r.number || r.size; });
-  }
-
-  function summaryText() {
-    const counts = {};
-    read().forEach(function (r) { if (r.size) counts[r.size] = (counts[r.size] || 0) + 1; });
-    return sizeSummary(counts, ', ');
-  }
-
-  function refresh() {
-    headEl.classList.toggle('hidden', !rowsEl.children.length);
-    const rows = read();
-    if (!rows.length) { summaryEl.innerHTML = ''; return; }
-
-    quantityEl.value = rows.length;
-
-    const seen = {};
-    const dupes = [];
-    rows.forEach(function (r) {
-      if (!r.number) return;
-      if (seen[r.number] && dupes.indexOf(r.number) === -1) dupes.push(r.number);
-      seen[r.number] = true;
-    });
-
-    summaryEl.innerHTML = '<strong>' + rows.length + ' player' + (rows.length !== 1 ? 's' : '') + '</strong>' +
-      (summaryText() ? ' · ' + escapeHtml(summaryText()) : '') +
-      (dupes.length ? ' <span class="warn">⚠ Number ' + dupes.map(escapeHtml).join(', ') + ' is used more than once.</span>' : '');
-  }
-
-  rowsEl.addEventListener('input', refresh);
-  rowsEl.addEventListener('change', refresh);
-  rowsEl.addEventListener('click', function (event) {
-    const remove = event.target.closest('.r-remove');
-    if (!remove) return;
-    remove.closest('.roster-row').remove();
-    refresh();
-  });
-  document.getElementById('roster-add').addEventListener('click', function () { addRow(true); refresh(); });
-  document.getElementById('roster-add5').addEventListener('click', function () {
-    for (let i = 0; i < 5; i++) addRow(i === 0);
-    refresh();
-  });
-
-  return {
-    summaryText: summaryText,
-    /** Returns { rows: [{name, number, size}], error } and marks bad rows. */
-    collect: function () {
-      errorEl.textContent = '';
-      const rows = read();
-      let missingSize = false;
-      rows.forEach(function (r) {
-        const bad = !r.size;
-        r.el.querySelector('.r-size').classList.toggle('invalid', bad);
-        if (bad) missingSize = true;
-      });
-      if (missingSize) {
-        errorEl.textContent = 'Choose a size for every player you listed.';
-        return { rows: [], error: errorEl.textContent };
-      }
-      return {
-        rows: rows.map(function (r) { return { name: r.name, number: r.number, size: r.size }; }),
-        error: ''
-      };
-    },
-    reset: function () {
-      rowsEl.innerHTML = '';
-      errorEl.textContent = '';
-      refresh();
-    }
-  };
-}
-
 /* ---------- Order form ---------- */
 
 function setupOrderForm() {
@@ -417,7 +305,6 @@ function setupOrderForm() {
   const closedBanner = document.getElementById('closed-banner');
 
   setupFileDrop();
-  const roster = setupRoster();
 
   let siteOpen = true;
   let submitting = false;
@@ -507,9 +394,6 @@ function setupOrderForm() {
     if (!quantity || Number(quantity) < 1) { setFieldError('quantity', 'Enter a valid quantity.'); valid = false; }
     if (deadline && deadline < phToday()) { setFieldError('deadline', 'Cannot be in the past.'); valid = false; }
 
-    const rosterResult = roster.collect();
-    if (rosterResult.error) valid = false;
-
     if (!valid) return;
 
     if (!siteOpen) {
@@ -523,7 +407,7 @@ function setupOrderForm() {
       contact: contact,
       itemType: itemType,
       quantity: quantity,
-      sizes: document.getElementById('sizes').value.trim() || roster.summaryText(),
+      sizes: document.getElementById('sizes').value.trim(),
       details: document.getElementById('details').value.trim(),
       deadline: deadline,
       budget: document.getElementById('budget').value
@@ -546,14 +430,14 @@ function setupOrderForm() {
           markClosed();
           return;
         }
-        submitOrder(payload, rosterResult.rows);
+        submitOrder(payload);
       })
       .catch(function () {
-        submitOrder(payload, rosterResult.rows);
+        submitOrder(payload);
       });
   });
 
-  function submitOrder(payload, rosterRows) {
+  function submitOrder(payload) {
     callApi('newOrder', payload)
       .then(function (res) {
         submitting = false;
@@ -571,38 +455,25 @@ function setupOrderForm() {
           navigator.clipboard.writeText(orderId).catch(function () {});
         }
 
-        // Capture what we still need, then clear the form straight away.
+        // If the customer attached a design file, upload it now in the
+        // background. The redirect still happens — the file upload is
+        // fire-and-forget so it never blocks the customer.
         const fileInput = document.getElementById('design-file');
         const chosenFile = fileInput && fileInput.files && fileInput.files[0];
 
-        message.className = 'form-message uploading show';
-        message.textContent = '✅ Order received! Saving your details…';
-
-        // 1) team roster (needs the one-time upload token), 2) design file,
-        // 3) redirect. The roster goes first because the file upload uses up the token.
-        const rosterStep = rosterRows && rosterRows.length
-          ? callApi('saveRoster', { orderId: orderId, uploadToken: res.uploadToken, roster: rosterRows }, 30000)
-              .then(function (r) { return !!(r && r.status === 'ok'); })
-              .catch(function () { return false; })
-          : Promise.resolve(true);
-
-        rosterStep.then(function (rosterOk) {
-          const note = rosterOk ? '' : ' Your player list could not be saved — please send it to us as a message on the next page.';
-          const delay = rosterOk ? 1200 : 5000;
-
-          if (chosenFile) {
-            message.textContent = '✅ Order received! Uploading your design file…' + note;
-            return uploadDesignFile(chosenFile, orderId, res.uploadToken).then(function () {
-              redirect(orderId, payload.contact, delay);
-            });
-          }
-          message.className = 'form-message ' + (rosterOk ? 'success' : 'error') + ' show';
-          message.innerHTML = '✅ Order received! Your ID is <strong>' + escapeHtml(orderId) + '</strong> — redirecting…' + escapeHtml(note);
-          redirect(orderId, payload.contact, delay);
-        });
+        if (chosenFile) {
+          message.className = 'form-message uploading show';
+          message.textContent = '✅ Order received! Uploading your design file…';
+          uploadDesignFile(chosenFile, orderId).then(function () {
+            redirect(orderId, payload.contact);
+          });
+        } else {
+          message.className = 'form-message success show';
+          message.innerHTML = '✅ Order received! Your ID is <strong>' + escapeHtml(orderId) + '</strong> — redirecting…';
+          redirect(orderId, payload.contact);
+        }
 
         form.reset();
-        roster.reset();
         // Clear the file drop UI after reset
         var chosen = document.getElementById('file-chosen');
         var dropUi = document.getElementById('file-drop-ui');
@@ -618,13 +489,13 @@ function setupOrderForm() {
       });
   }
 
-  function redirect(orderId, contact, delayMs) {
+  function redirect(orderId, contact) {
     setTimeout(function () {
       document.body.classList.add('leaving');
       setTimeout(function () {
         const params = new URLSearchParams({ orderId: orderId, contact: contact });
         window.location.href = 'lookup.html?' + params.toString();
       }, 300);
-    }, delayMs || 1200);
+    }, 1200);
   }
 }
