@@ -1,0 +1,617 @@
+/*
+ * orders.js
+ * The order list + edit board shared by owner.html and admin.html.
+ * Each page creates one OrderBoard instance and tells it which passcode
+ * to send with updateOrder calls.
+ */
+
+const ORDERS_PER_PAGE = 20;
+
+function OrderBoard(options) {
+  this.listEl = options.listEl;
+  this.pagerEl = options.pagerEl;
+  this.countEl = options.countEl;
+  this.searchEl = options.searchEl;
+  this.statusFilterEl = options.statusFilterEl;
+  this.getPasscode = options.getPasscode; // function returning the current API passcode
+
+  this.allOrders = [];
+  this.filteredOrders = [];
+  this.currentPage = 1;
+
+  this.unread = {};          // orderId -> number of unread customer messages
+  this.designCache = {};     // cached design image requests
+  this.rosterCounts = {};    // orderId -> number of players on the roster
+  this.rosters = {};         // orderId -> loaded roster
+  this.pollTimer = null;
+
+  this.searchEl.addEventListener('input', this.applyFilters.bind(this));
+  this.statusFilterEl.addEventListener('change', this.applyFilters.bind(this));
+
+  // One delegated listener handles every card, so re-rendering never loses it.
+  const self = this;
+  this.listEl.addEventListener('click', function (event) {
+    const btn = event.target.closest('[data-act]');
+    const card = btn && btn.closest('.order');
+    if (!card) return;
+    if (btn.dataset.act === 'view-design') self.openDesign(card.dataset.orderId);
+    else if (btn.dataset.act === 'toggle-chat') self.toggleChat(card);
+    else if (btn.dataset.act === 'send-chat') self.sendChat(card);
+    else if (btn.dataset.act === 'toggle-roster') self.toggleRoster(card);
+    else if (btn.dataset.act === 'roster-csv') self.downloadRosterCsv(card);
+  });
+  this.listEl.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter' && !event.shiftKey && event.target.classList.contains('chat-input')) {
+      event.preventDefault();
+      self.sendChat(event.target.closest('.order'));
+    }
+  });
+}
+
+function orderKey(order) {
+  return order['OrderID'] || order['Order ID'] || '';
+}
+
+OrderBoard.prototype.setOrders = function (orders) {
+  this.allOrders = orders || [];
+  this.applyFilters();
+  this.refreshUnread();
+  this.startPolling();
+
+  // The "Website chats" panel starts together with the board (same passcode).
+  const inboxEl = document.getElementById('inbox');
+  if (inboxEl && typeof Inbox === 'function') {
+    if (!this.inbox) this.inbox = new Inbox({ el: inboxEl, getPasscode: this.getPasscode });
+    this.inbox.start();
+  }
+};
+
+OrderBoard.prototype.applyFilters = function () {
+  const query = this.searchEl.value.trim().toLowerCase();
+  const status = this.statusFilterEl.value;
+  const self = this;
+
+  this.filteredOrders = this.allOrders.filter(function (order) {
+    const matchesStatus = !status ||
+      (status === '__unread' ? self.unreadFor(orderKey(order)) > 0 :
+        order['Status'] === status || (!order['Status'] && status === 'New'));
+    const matchesQuery = !query || JSON.stringify(order).toLowerCase().indexOf(query) !== -1;
+    return matchesStatus && matchesQuery;
+  });
+
+  this.currentPage = 1;
+  this.render();
+};
+
+OrderBoard.prototype.render = function () {
+  const total = this.filteredOrders.length;
+  const pageCount = Math.max(1, Math.ceil(total / ORDERS_PER_PAGE));
+  this.currentPage = Math.min(this.currentPage, pageCount);
+
+  const start = (this.currentPage - 1) * ORDERS_PER_PAGE;
+  const pageItems = this.filteredOrders.slice(start, start + ORDERS_PER_PAGE);
+
+  this.updateCount();
+
+  if (!total) {
+    this.listEl.innerHTML = '<div class="empty">No orders found.</div>';
+    this.pagerEl.innerHTML = '';
+    return;
+  }
+
+  const self = this;
+  this.listEl.innerHTML = pageItems
+    .map(function (order, i) {
+      return self.renderCard(order, start + i);
+    })
+    .join('');
+
+  this.renderPager(pageCount);
+  this.attachSaveHandlers();
+  this.loadThumbs();
+};
+
+OrderBoard.prototype.renderCard = function (order, index) {
+  const status    = order['Status'] || 'New';
+  const badgeClass = status === 'Ongoing' ? 'ongoing' : status === 'Done' ? 'done' : '';
+
+  // The sheet column header is 'OrderID' (no space) — keep both spellings
+  // in case an older sheet still uses 'Order ID'.
+  const orderId = orderKey(order) || '—';
+
+  // Design file: the preview is fetched through the backend after the cards
+  // render, so the owner never needs to be signed in to Google Drive.
+  const fileHtml = order['Design File']
+    ? '<div class="order-file">' +
+        '<button type="button" class="design-preview" data-act="view-design" data-order-id="' + escapeHtml(orderId) + '" aria-label="View design">Loading…</button>' +
+        '<button type="button" class="file-link" data-act="view-design">🔍 View full design</button>' +
+      '</div>'
+    : '';
+
+  const unread = this.unreadFor(orderId);
+  const rosterCount = this.rosterCounts[orderId] || 0;
+  const rosterHtml =
+    '<div class="roster-box' + (rosterCount ? '' : ' hidden') + '">' +
+      '<button type="button" class="chat-toggle roster-toggle" data-act="toggle-roster" aria-expanded="false">' +
+        '👕 Team roster <span class="roster-badge">' + (rosterCount ? rosterCount + ' players' : '') + '</span>' +
+      '</button>' +
+      '<div class="roster-panel hidden"></div>' +
+    '</div>';
+  const chatHtml =
+    '<div class="chat">' +
+      '<button type="button" class="chat-toggle" data-act="toggle-chat" aria-expanded="false">' +
+        '💬 Messages <span class="chat-badge' + (unread ? '' : ' hidden') + '">' + unread + ' new</span>' +
+      '</button>' +
+      '<div class="chat-panel hidden">' +
+        '<div class="chat-thread" aria-live="polite"></div>' +
+        '<div class="chat-compose">' +
+          '<textarea class="chat-input" rows="2" maxlength="1000" placeholder="Write a reply to the customer…"></textarea>' +
+          '<button type="button" class="btn-save chat-send" data-act="send-chat">Send</button>' +
+        '</div>' +
+        '<div class="chat-error error-text"></div>' +
+      '</div>' +
+    '</div>';
+
+  // Extra details row — only shown if the customer filled them in
+  const sizes   = order['Sizes']          || '';
+  const details = order['Design Details'] || '';
+  const budget  = order['Budget Range']   || '';
+
+  const extraHtml =
+    (sizes || details || budget)
+      ? '<div class="order-extra">' +
+          (sizes   ? '<div><span class="label">Sizes</span>'   + escapeHtml(sizes)   + '</div>' : '') +
+          (details ? '<div><span class="label">Details</span>' + escapeHtml(details) + '</div>' : '') +
+          (budget  ? '<div><span class="label">Budget</span>'  + escapeHtml(budget)  + '</div>' : '') +
+        '</div>'
+      : '';
+
+  return (
+    '<div class="order' + (unread ? ' has-unread' : '') + '" data-order-id="' + escapeHtml(orderId) + '">' +
+      '<div class="order-head">' +
+        '<span class="order-id">' + escapeHtml(orderId) + '</span>' +
+        '<span class="badge ' + badgeClass + '">' + escapeHtml(status) + '</span>' +
+        '<span class="unread-pill' + (unread ? '' : ' hidden') + '">💬 ' + unread + ' new</span>' +
+        '<span class="order-time">' + formatDate(order['Timestamp']) + '</span>' +
+      '</div>' +
+      '<div class="order-info">' +
+        '<div><span class="label">Name</span>'       + escapeHtml(order['Name']      || '—') + '</div>' +
+        '<div><span class="label">Contact</span>'    + escapeHtml(order['Contact']   || '—') + '</div>' +
+        '<div><span class="label">Item</span>'       + escapeHtml(order['Item Type'] || '—') + '</div>' +
+        '<div><span class="label">Qty</span>'        + escapeHtml(order['Quantity']  || '—') + '</div>' +
+        '<div><span class="label">Needed by</span>'  + escapeHtml(formatDay(order['Needed By'])) + '</div>' +
+      '</div>' +
+      extraHtml +
+      fileHtml +
+      rosterHtml +
+      chatHtml +
+      '<div class="order-edit">' +
+        '<div class="field">' +
+          '<label>Status</label>' +
+          '<select class="status-select" data-idx="' + index + '">' +
+            '<option' + (status === 'New'     ? ' selected' : '') + '>New</option>' +
+            '<option' + (status === 'Ongoing' ? ' selected' : '') + '>Ongoing</option>' +
+            '<option' + (status === 'Done'    ? ' selected' : '') + '>Done</option>' +
+          '</select>' +
+        '</div>' +
+        '<div class="field">' +
+          '<label>Note to customer</label>' +
+          '<textarea class="note-input" data-idx="' + index + '" placeholder="Leave a note visible to the customer…">' +
+            escapeHtml(order['Owner Note'] || '') +
+          '</textarea>' +
+        '</div>' +
+        '<div class="order-actions">' +
+          '<button class="btn-save" data-idx="' + index + '">Save</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>'
+  );
+};
+
+OrderBoard.prototype.attachSaveHandlers = function () {
+  const self = this;
+  this.listEl.querySelectorAll('.order-actions .btn-save').forEach(function (button) {
+    button.addEventListener('click', function () {
+      self.saveOrder(button);
+    });
+  });
+};
+
+OrderBoard.prototype.saveOrder = function (button) {
+  if (button.disabled) return;
+
+  const self = this;
+  const index = parseInt(button.dataset.idx, 10);
+  const card = button.closest('.order');
+  const newStatus = card.querySelector('.status-select').value;
+  const note = card.querySelector('.note-input').value.trim();
+  const order = this.filteredOrders[index];
+  const orderId = orderKey(order);
+  const contact = order['Contact'] || '';
+  const contactIsEmail = contact.indexOf('@') !== -1;
+  const wasAlreadyDone = order['Status'] === 'Done';
+  const isNowDone = newStatus === 'Done';
+
+  button.disabled = true;
+  button.textContent = 'Saving…';
+
+  callApi('updateOrder', { passcode: this.getPasscode(), orderId: orderId, status: newStatus, note: note })
+    .then(function (res) {
+      button.disabled = false;
+
+      if (res.status !== 'ok') {
+        button.textContent = 'Save';
+        alert(res.message || 'Save failed.');
+        return;
+      }
+
+      order['Status'] = newStatus;
+      order['Owner Note'] = note;
+
+      button.textContent = '✓ Saved';
+      button.classList.add('saved');
+
+      // Show a small confirmation if this save just marked the order Done —
+      // the backend sends an email or SMS at that point, so let the owner know.
+      if (isNowDone && !wasAlreadyDone) {
+        self.showNotifyTag(card, contactIsEmail, !!contact);
+      }
+
+      setTimeout(function () {
+        button.textContent = 'Save';
+        button.classList.remove('saved');
+      }, 2000);
+    })
+    .catch(function () {
+      button.disabled = false;
+      button.textContent = 'Save';
+      alert('Connection error. Try again.');
+    });
+};
+
+OrderBoard.prototype.showNotifyTag = function (card, isEmail, hasContact) {
+  const actionsRow = card.querySelector('.order-actions');
+  const existing = actionsRow.querySelector('.notice-tag');
+  if (existing) existing.remove();
+
+  if (!hasContact) return;
+
+  const tag = document.createElement('span');
+  tag.className = 'notice-tag ' + (isEmail ? 'email' : 'sms');
+  tag.textContent = isEmail ? '📧 Email sent to customer' : '📱 SMS sent to customer';
+  actionsRow.insertBefore(tag, actionsRow.firstChild);
+
+  setTimeout(function () {
+    if (tag.parentNode) tag.parentNode.removeChild(tag);
+  }, 6000);
+};
+
+OrderBoard.prototype.renderPager = function (pageCount) {
+  if (pageCount <= 1) {
+    this.pagerEl.innerHTML = '';
+    return;
+  }
+
+  const current = this.currentPage;
+  let html = '<button' + (current === 1 ? ' disabled' : '') + ' data-page="' + (current - 1) + '">‹ Prev</button>';
+
+  for (let page = 1; page <= pageCount; page++) {
+    const farFromCurrent = pageCount > 7 && page > 2 && page < pageCount - 1 && Math.abs(page - current) > 1;
+    if (farFromCurrent) {
+      if (page === 3 || page === pageCount - 2) html += '<span>…</span>';
+      continue;
+    }
+    html += '<button class="' + (page === current ? 'active' : '') + '" data-page="' + page + '">' + page + '</button>';
+  }
+
+  html += '<button' + (current === pageCount ? ' disabled' : '') + ' data-page="' + (current + 1) + '">Next ›</button>';
+  this.pagerEl.innerHTML = html;
+
+  const self = this;
+  this.pagerEl.querySelectorAll('button[data-page]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      self.currentPage = parseInt(button.dataset.page, 10);
+      self.render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  });
+};
+
+/* ---------- Unread tracking ---------- */
+
+OrderBoard.prototype.unreadFor = function (orderId) {
+  return this.unread[orderId] || 0;
+};
+
+OrderBoard.prototype.updateCount = function () {
+  const total = this.filteredOrders.length;
+  const unreadTotal = Object.keys(this.unread).reduce(function (sum, id) { return sum + this.unread[id]; }.bind(this), 0);
+  this.countEl.textContent = total + ' order' + (total !== 1 ? 's' : '') +
+    (unreadTotal ? ' · 💬 ' + unreadTotal + ' unread' : '');
+  jtSetUnread('orders', unreadTotal);
+};
+
+OrderBoard.prototype.updateBadges = function () {
+  const self = this;
+  this.listEl.querySelectorAll('.order').forEach(function (card) {
+    const n = self.unreadFor(card.dataset.orderId);
+    const badge = card.querySelector('.chat-badge');
+    const pill = card.querySelector('.unread-pill');
+    if (badge) { badge.textContent = n + ' new'; badge.classList.toggle('hidden', !n); }
+    if (pill) { pill.textContent = '💬 ' + n + ' new'; pill.classList.toggle('hidden', !n); }
+    card.classList.toggle('has-unread', n > 0);
+
+    const players = self.rosterCounts[card.dataset.orderId] || 0;
+    const box = card.querySelector('.roster-box');
+    if (box) {
+      box.classList.toggle('hidden', !players);
+      box.querySelector('.roster-badge').textContent = players ? players + ' players' : '';
+    }
+  });
+  this.updateCount();
+};
+
+OrderBoard.prototype.setUnread = function (orderId, n) {
+  if (n) this.unread[orderId] = n; else delete this.unread[orderId];
+  this.updateBadges();
+};
+
+OrderBoard.prototype.refreshUnread = function () {
+  const self = this;
+  return callApi('getUnreadCounts', { passcode: this.getPasscode() })
+    .then(function (res) {
+      if (!res || res.status !== 'ok') return false;
+      const hadUnreadFilter = self.statusFilterEl.value === '__unread';
+      self.unread = res.counts || {};
+      self.rosterCounts = res.rosters || {};
+      if (hadUnreadFilter) { self.applyFilters(); } else { self.updateBadges(); }
+      // Keep any conversation the owner has open up to date.
+      self.listEl.querySelectorAll('.chat-panel:not(.hidden)').forEach(function (panel) {
+        const card = panel.closest('.order');
+        if (card && self.unreadFor(card.dataset.orderId)) self.loadThread(card);
+      });
+      return true;
+    })
+    .catch(function () { return true; });
+};
+
+OrderBoard.prototype.startPolling = function () {
+  const self = this;
+  if (this.pollTimer) return;
+  this.pollTimer = setInterval(function () {
+    if (document.hidden) return;
+    self.refreshUnread().then(function (ok) {
+      if (ok === false) { clearInterval(self.pollTimer); self.pollTimer = null; }
+    });
+  }, 30000);
+};
+
+/* ---------- Messages ---------- */
+
+OrderBoard.prototype.toggleChat = function (card) {
+  const panel = card.querySelector('.chat-panel');
+  const toggle = card.querySelector('.chat-toggle');
+  const open = panel.classList.toggle('hidden') === false;
+  toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if (open) {
+    this.loadThread(card);
+    card.querySelector('.chat-input').focus();
+  }
+};
+
+OrderBoard.prototype.loadThread = function (card) {
+  const self = this;
+  const orderId = card.dataset.orderId;
+  const thread = card.querySelector('.chat-thread');
+  if (!thread.dataset.loaded) thread.innerHTML = '<div class="chat-empty">Loading…</div>';
+
+  return callApi('ownerGetMessages', { passcode: this.getPasscode(), orderId: orderId })
+    .then(function (res) {
+      if (!res || res.status !== 'ok') {
+        thread.innerHTML = '<div class="chat-empty">' + escapeHtml((res && res.message) || 'Could not load messages.') + '</div>';
+        return;
+      }
+      const atBottom = !thread.dataset.loaded ||
+        thread.scrollHeight - thread.scrollTop - thread.clientHeight < 40;
+      thread.innerHTML = renderThread(res.messages, 'owner');
+      thread.dataset.loaded = '1';
+      if (atBottom) thread.scrollTop = thread.scrollHeight;
+      self.setUnread(orderId, 0);
+    })
+    .catch(function () {
+      thread.innerHTML = '<div class="chat-empty">Connection error. Try again.</div>';
+    });
+};
+
+OrderBoard.prototype.sendChat = function (card) {
+  const self = this;
+  const input = card.querySelector('.chat-input');
+  const btn = card.querySelector('.chat-send');
+  const errorEl = card.querySelector('.chat-error');
+  const text = input.value.trim();
+
+  errorEl.textContent = '';
+  if (!text || btn.disabled) return;
+
+  btn.disabled = true;
+  btn.textContent = 'Sending…';
+
+  callApi('ownerSendMessage', { passcode: this.getPasscode(), orderId: card.dataset.orderId, text: text })
+    .then(function (res) {
+      btn.disabled = false;
+      btn.textContent = 'Send';
+      if (!res || res.status !== 'ok') {
+        errorEl.textContent = (res && res.message) || 'Could not send.';
+        return;
+      }
+      input.value = '';
+      self.loadThread(card);
+    })
+    .catch(function () {
+      btn.disabled = false;
+      btn.textContent = 'Send';
+      errorEl.textContent = 'Connection error. Try again.';
+    });
+};
+
+/* ---------- Design previews ---------- */
+
+OrderBoard.prototype.fetchDesign = function (orderId, thumb) {
+  const self = this;
+  const key = orderId + (thumb ? ':t' : ':f');
+  if (!this.designCache[key]) {
+    this.designCache[key] = callApi('getDesignImage',
+      { passcode: this.getPasscode(), orderId: orderId, thumb: !!thumb }, 60000)
+      .then(function (res) { return res && res.status === 'ok' ? res : null; })
+      .catch(function () { return null; });
+  }
+  return this.designCache[key].then(function (res) {
+    if (!res) delete self.designCache[key];
+    return res;
+  });
+};
+
+OrderBoard.prototype.loadThumbs = function () {
+  const self = this;
+  const queue = Array.prototype.slice.call(this.listEl.querySelectorAll('.design-preview'));
+
+  function next() {
+    const el = queue.shift();
+    if (!el) return;
+    self.fetchDesign(el.dataset.orderId, true).then(function (res) {
+      if (!el.isConnected) return;
+      if (res && res.mimeType.indexOf('image/') === 0) {
+        const img = new Image();
+        img.alt = 'Design preview';
+        img.src = 'data:' + res.mimeType + ';base64,' + res.data;
+        el.textContent = '';
+        el.appendChild(img);
+      } else {
+        el.textContent = '📎 Open';
+      }
+    }).then(next, next);
+  }
+  next();
+  next(); // two at a time
+};
+
+function base64ToBlobUrl(base64, mimeType) {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return URL.createObjectURL(new Blob([bytes], { type: mimeType }));
+}
+
+function getLightbox() {
+  let box = document.getElementById('lightbox');
+  if (box) return box;
+  box = document.createElement('div');
+  box.id = 'lightbox';
+  box.className = 'lightbox hidden';
+  box.innerHTML = '<div class="lightbox-inner">' +
+    '<button type="button" class="lightbox-close" aria-label="Close">✕</button>' +
+    '<div class="lightbox-body"></div></div>';
+  document.body.appendChild(box);
+  box.addEventListener('click', function (event) {
+    if (event.target === box || event.target.classList.contains('lightbox-close')) box.classList.add('hidden');
+  });
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape') box.classList.add('hidden');
+  });
+  return box;
+}
+
+OrderBoard.prototype.openDesign = function (orderId) {
+  const box = getLightbox();
+  const body = box.querySelector('.lightbox-body');
+  body.textContent = 'Loading design…';
+  box.classList.remove('hidden');
+
+  this.fetchDesign(orderId, false).then(function (res) {
+    if (!res) {
+      body.textContent = 'Could not load the design file. Please try again.';
+      return;
+    }
+    const url = base64ToBlobUrl(res.data, res.mimeType);
+    body.textContent = '';
+    if (res.mimeType.indexOf('image/') === 0) {
+      const img = new Image();
+      img.alt = 'Customer design';
+      img.src = url;
+      body.appendChild(img);
+    }
+    const link = document.createElement('a');
+    link.className = 'btn btn-outline';
+    link.href = url;
+    link.textContent = res.mimeType.indexOf('image/') === 0 ? '⬇ Download' : '📄 Open PDF';
+    if (res.mimeType.indexOf('image/') === 0) link.download = res.name || 'design';
+    else link.target = '_blank';
+    link.rel = 'noopener';
+    body.appendChild(link);
+  });
+};
+
+/* ---------- Team roster ---------- */
+
+function renderRosterTable(players) {
+  const counts = {};
+  players.forEach(function (p) { counts[p.size] = (counts[p.size] || 0) + 1; });
+
+  const rows = players.map(function (p, i) {
+    return '<tr><td>' + (i + 1) + '</td><td>' + escapeHtml(p.name || '—') + '</td>' +
+      '<td>' + escapeHtml(p.number || '—') + '</td><td>' + escapeHtml(sizeLabel(p.size)) + '</td></tr>';
+  }).join('');
+
+  return '<div class="roster-summary-line"><strong>' + players.length + ' player' + (players.length !== 1 ? 's' : '') +
+      '</strong> · ' + escapeHtml(sizeSummary(counts, ' · ')) + '</div>' +
+    '<div class="table-wrap"><table class="roster-table"><thead><tr>' +
+      '<th>#</th><th>Name</th><th>No.</th><th>Size</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+    '<button type="button" class="btn btn-outline btn-small" data-act="roster-csv">⬇ Download CSV</button>';
+}
+
+OrderBoard.prototype.toggleRoster = function (card) {
+  const self = this;
+  const orderId = card.dataset.orderId;
+  const panel = card.querySelector('.roster-panel');
+  const toggle = card.querySelector('.roster-toggle');
+  const open = panel.classList.toggle('hidden') === false;
+  toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if (!open || panel.dataset.loaded) return;
+
+  panel.textContent = 'Loading roster…';
+  callApi('getRoster', { passcode: this.getPasscode(), orderId: orderId })
+    .then(function (res) {
+      if (!res || res.status !== 'ok') {
+        panel.textContent = (res && res.message) || 'Could not load the roster.';
+        return;
+      }
+      self.rosters[orderId] = res.players;
+      panel.dataset.loaded = '1';
+      panel.innerHTML = renderRosterTable(res.players);
+    })
+    .catch(function () { panel.textContent = 'Connection error. Try again.'; });
+};
+
+OrderBoard.prototype.downloadRosterCsv = function (card) {
+  const orderId = card.dataset.orderId;
+  const players = this.rosters[orderId] || [];
+
+  function cell(value) {
+    let text = String(value == null ? '' : value);
+    if (/^[=+\-@]/.test(text)) text = "'" + text; // stop spreadsheet formulas
+    return '"' + text.replace(/"/g, '""') + '"';
+  }
+
+  const lines = ['Player,Name,Number,Size'].concat(players.map(function (p, i) {
+    return [i + 1, cell(p.name), cell(p.number), cell(p.size)].join(',');
+  }));
+
+  const url = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'roster-' + orderId + '.csv';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+};
