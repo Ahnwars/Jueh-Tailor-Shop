@@ -18,16 +18,13 @@ const REQUEST_TIMEOUT_MS = 15000;
  * object the script responds with, or rejects after a timeout / network error.
  */
 function callApi(action, params, timeoutMs) {
-  // getSiteStatus is the only action the backend allows over GET, so it's the
-  // only one that still uses JSONP. Everything else (newOrder, lookupOrder,
-  // getOrders, updateOrder, uploadFile, setSiteStatus, recoverOrderId) is
-  // POST-only server-side, so sending those as GET/JSONP always failed with
-  // a network error. Those now go through a real POST fetch instead.
+  const requestTimeout = Number(timeoutMs) > 0 ? Number(timeoutMs) : REQUEST_TIMEOUT_MS;
+
+  // Site status is the only endpoint intentionally exposed through GET/JSONP.
   if (action === 'getSiteStatus') {
     return new Promise(function (resolve, reject) {
       const callbackName = 'jt_cb_' + Date.now() + '_' + Math.random().toString(36).slice(2);
       const query = Object.assign({ action: action, callback: callbackName }, params || {});
-
       const queryString = Object.keys(query)
         .map(function (key) {
           return encodeURIComponent(key) + '=' + encodeURIComponent(query[key]);
@@ -35,47 +32,110 @@ function callApi(action, params, timeoutMs) {
         .join('&');
 
       const script = document.createElement('script');
-
       const timer = setTimeout(function () {
         cleanup();
-        reject(new Error('timeout'));
-      }, REQUEST_TIMEOUT_MS);
+        reject(new Error('Request timed out.'));
+      }, requestTimeout);
 
       function cleanup() {
         clearTimeout(timer);
         delete window[callbackName];
-        if (script.parentNode) {
-          script.parentNode.removeChild(script);
-        }
+        if (script.parentNode) script.parentNode.removeChild(script);
       }
 
       window[callbackName] = function (data) {
         cleanup();
         resolve(data);
       };
-
       script.onerror = function () {
         cleanup();
-        reject(new Error('network error'));
+        reject(new Error('Could not reach the Apps Script endpoint.'));
       };
-
       script.src = SHEETS_WEBAPP_URL + '?' + queryString;
       document.body.appendChild(script);
     });
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(function () { controller.abort(); }, timeoutMs || REQUEST_TIMEOUT_MS);
+  // Apps Script may redirect POST responses to a Google-hosted URL. A normal
+  // fetch cannot reliably read that cross-origin response, so submit through a
+  // hidden iframe and receive the JSON result with postMessage.
+  return postApiViaIframe_(action, params || {}, requestTimeout);
+}
 
-  return fetch(SHEETS_WEBAPP_URL, {
-    method: 'POST',
-    // text/plain avoids a CORS preflight, which Apps Script doesn't handle.
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify(Object.assign({ action: action }, params || {})),
-    signal: controller.signal
-  })
-    .then(function (response) { return response.json(); })
-    .finally(function () { clearTimeout(timer); });
+/**
+ * Sends a POST request through a hidden form/iframe to avoid the Apps Script
+ * cross-origin response restriction. The backend must return an HtmlOutput
+ * containing a jt-api-result postMessage for responseMode=iframe.
+ */
+function postApiViaIframe_(action, params, timeoutMs) {
+  return new Promise(function (resolve, reject) {
+    const requestId = 'jt_api_' + Date.now() + '_' + Math.random().toString(36).slice(2);
+    const frameName = 'jt_api_frame_' + requestId;
+    const iframe = document.createElement('iframe');
+    const form = document.createElement('form');
+    let settled = false;
+
+    iframe.name = frameName;
+    iframe.style.display = 'none';
+    iframe.setAttribute('aria-hidden', 'true');
+
+    form.method = 'POST';
+    form.action = SHEETS_WEBAPP_URL;
+    form.target = frameName;
+    form.enctype = 'application/x-www-form-urlencoded';
+    form.style.display = 'none';
+
+    const fields = {
+      responseMode: 'iframe',
+      requestId: requestId,
+      payload: JSON.stringify(Object.assign({}, params, { action: action }))
+    };
+
+    Object.keys(fields).forEach(function (key) {
+      const input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = key;
+      input.value = fields[key];
+      form.appendChild(input);
+    });
+
+    function cleanup() {
+      window.removeEventListener('message', onMessage);
+      clearTimeout(timer);
+      if (form.parentNode) form.parentNode.removeChild(form);
+      if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+    }
+
+    function finish(callback, value) {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      callback(value);
+    }
+
+    function onMessage(event) {
+      // The iframe's final Google-hosted origin can vary after Apps Script
+      // redirects. Bind the response to this exact iframe and one-time ID.
+      if (event.source !== iframe.contentWindow) return;
+      const data = event.data;
+      if (!data || data.type !== 'jt-api-result' || data.requestId !== requestId) return;
+      finish(resolve, data.result);
+    }
+
+    const timer = setTimeout(function () {
+      finish(reject, new Error('Apps Script request timed out.'));
+    }, timeoutMs);
+
+    window.addEventListener('message', onMessage);
+    document.body.appendChild(iframe);
+    document.body.appendChild(form);
+
+    try {
+      form.submit();
+    } catch (error) {
+      finish(reject, error);
+    }
+  });
 }
 
 /** Escapes a value for safe insertion into innerHTML. */
