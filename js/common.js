@@ -69,7 +69,7 @@ function callApi(action, params, timeoutMs) {
  */
 function postApiViaIframe_(action, params, timeoutMs) {
   return new Promise(function (resolve, reject) {
-    const requestId = 'jt_api_' + Date.now() + '_' + Math.random().toString(36).slice(2);
+    const requestId = 'jt_api_' + (window.crypto && typeof window.crypto.randomUUID === 'function' ? window.crypto.randomUUID().replace(/-/g, '') : Date.now() + '_' + Math.random().toString(36).slice(2));
     const frameName = 'jt_api_frame_' + requestId;
     const iframe = document.createElement('iframe');
     const form = document.createElement('form');
@@ -114,9 +114,9 @@ function postApiViaIframe_(action, params, timeoutMs) {
     }
 
     function onMessage(event) {
-      // The iframe's final Google-hosted origin can vary after Apps Script
-      // redirects. Bind the response to this exact iframe and one-time ID.
-      if (event.source !== iframe.contentWindow) return;
+      // Apps Script HtmlService can wrap the response in an additional
+      // sandboxed frame, so event.source may not equal this outer iframe.
+      // Match the unpredictable one-time request ID instead.
       const data = event.data;
       if (!data || data.type !== 'jt-api-result' || data.requestId !== requestId) return;
       finish(resolve, data.result);
