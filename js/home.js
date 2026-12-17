@@ -288,7 +288,7 @@ function uploadDesignFile(file, orderId) {
     };
 
     reader.onerror = function () {
-      // Don't block the redirect if the file can't be read
+      // The order is already saved; the file upload can fail independently.
       resolve();
     };
 
@@ -455,26 +455,32 @@ function setupOrderForm() {
           navigator.clipboard.writeText(orderId).catch(function () {});
         }
 
-        // If the customer attached a design file, upload it now in the
-        // background. The redirect still happens — the file upload is
-        // fire-and-forget so it never blocks the customer.
+        // Keep the customer on this page after the order is saved.
+        // The tracking page is available as a manual link in the confirmation.
+        const trackingParams = new URLSearchParams({
+          orderId: String(orderId),
+          contact: payload.contact
+        });
+        const trackingUrl = 'lookup.html?' + trackingParams.toString();
+        const successHtml =
+          '✅ Order received! Your ID is <strong>' + escapeHtml(orderId) + '</strong>. ' +
+          '<a href="' + escapeHtml(trackingUrl) + '">Track your order</a>.';
+
         const fileInput = document.getElementById('design-file');
         const chosenFile = fileInput && fileInput.files && fileInput.files[0];
 
         if (chosenFile) {
           message.className = 'form-message uploading show';
-          message.textContent = '✅ Order received! Uploading your design file…';
-          uploadDesignFile(chosenFile, orderId).then(function () {
-            redirect(orderId, payload.contact);
-          });
+          message.innerHTML = successHtml + ' Your design file is being sent separately.';
+          uploadDesignFile(chosenFile, orderId);
         } else {
           message.className = 'form-message success show';
-          message.innerHTML = '✅ Order received! Your ID is <strong>' + escapeHtml(orderId) + '</strong> — redirecting…';
-          redirect(orderId, payload.contact);
+          message.innerHTML = successHtml;
         }
 
         form.reset();
-        // Clear the file drop UI after reset
+
+        // Clear the file drop UI after reset.
         var chosen = document.getElementById('file-chosen');
         var dropUi = document.getElementById('file-drop-ui');
         if (chosen) chosen.classList.add('hidden');
@@ -489,13 +495,4 @@ function setupOrderForm() {
       });
   }
 
-  function redirect(orderId, contact) {
-    setTimeout(function () {
-      document.body.classList.add('leaving');
-      setTimeout(function () {
-        const params = new URLSearchParams({ orderId: orderId, contact: contact });
-        window.location.href = 'lookup.html?' + params.toString();
-      }, 300);
-    }, 1200);
-  }
 }
