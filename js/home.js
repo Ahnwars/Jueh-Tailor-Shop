@@ -614,7 +614,7 @@ function setupOrderForm() {
         submitBtn.disabled = false;
         submitBtn.textContent = 'Send Order Request';
         message.className = 'form-message error show';
-        message.textContent = 'Connection error — check your network and try again.';
+        message.textContent = 'We could not confirm the order response. It may still have been received. Please check with the shop before submitting again.';
       });
   }
 
