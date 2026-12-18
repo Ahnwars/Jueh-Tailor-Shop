@@ -265,7 +265,7 @@ OrderBoard.prototype.saveOrder = function (button) {
     .catch(function () {
       button.disabled = false;
       button.textContent = 'Save';
-      alert('Connection error. Try again.');
+      alert('The server response was not received. Refresh the order to verify whether the change was saved before trying again.');
     });
 };
 
@@ -450,7 +450,7 @@ OrderBoard.prototype.sendChat = function (card) {
     .catch(function () {
       btn.disabled = false;
       btn.textContent = 'Send';
-      errorEl.textContent = 'Connection error. Try again.';
+      errorEl.textContent = 'We could not confirm whether your message was sent. Refresh the conversation before sending it again.';
     });
 };
 
