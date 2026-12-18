@@ -65,14 +65,16 @@
         </div>
         <div class="toggle-group">
           <span id="toggle-label">—</span>
-          <input type="checkbox" class="switch" id="site-toggle">
+          <input type="checkbox" class="switch" id="site-toggle" aria-label="Open or close order submissions">
         </div>
       </div>
 
       <div id="inbox"></div>
 
       <div class="toolbar">
+        <label class="sr-only" for="search-box">Search orders</label>
         <input type="search" id="search-box" placeholder="Search order ID, name, item…">
+        <label class="sr-only" for="status-filter">Filter orders by status</label>
         <select id="status-filter">
           <option value="">All statuses</option>
           <option value="__unread">💬 Unread messages</option>
