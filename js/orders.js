@@ -24,9 +24,15 @@ function OrderBoard(options) {
   this.rosterCounts = {};    // orderId -> number of players on the roster
   this.rosters = {};         // orderId -> loaded roster
   this.pollTimer = null;
+  this.lastOrderRefresh = 0;
 
   this.searchEl.addEventListener('input', this.applyFilters.bind(this));
   this.statusFilterEl.addEventListener('change', this.applyFilters.bind(this));
+  this.listEl.addEventListener('change', function (event) {
+    if (!event.target.matches('.status-select, .note-input')) return;
+    const card = event.target.closest('.order');
+    if (card) card.dataset.dirty = '1';
+  });
 
   // One delegated listener handles every card, so re-rendering never loses it.
   const self = this;
@@ -54,6 +60,7 @@ function orderKey(order) {
 
 OrderBoard.prototype.setOrders = function (orders) {
   this.allOrders = orders || [];
+  this.lastOrderRefresh = Date.now();
   this.applyFilters();
   this.refreshUnread();
   this.startPolling();
@@ -145,7 +152,7 @@ OrderBoard.prototype.renderCard = function (order, index) {
       '<div class="chat-panel hidden">' +
         '<div class="chat-thread" aria-live="polite"></div>' +
         '<div class="chat-compose">' +
-          '<textarea class="chat-input" rows="2" maxlength="1000" placeholder="Write a reply to the customer…"></textarea>' +
+          '<textarea class="chat-input" rows="2" maxlength="1000" aria-label="Reply to customer for order ' + escapeHtml(orderId) + '" placeholder="Write a reply to the customer…"></textarea>' +
           '<button type="button" class="btn-save chat-send" data-act="send-chat">Send</button>' +
         '</div>' +
         '<div class="chat-error error-text"></div>' +
@@ -187,16 +194,16 @@ OrderBoard.prototype.renderCard = function (order, index) {
       chatHtml +
       '<div class="order-edit">' +
         '<div class="field">' +
-          '<label>Status</label>' +
-          '<select class="status-select" data-idx="' + index + '">' +
+          '<label for="order-status-' + index + '">Status</label>' +
+          '<select id="order-status-' + index + '" class="status-select" data-idx="' + index + '" aria-label="Status for order ' + escapeHtml(orderId) + '">' +
             '<option' + (status === 'New'     ? ' selected' : '') + '>New</option>' +
             '<option' + (status === 'Ongoing' ? ' selected' : '') + '>Ongoing</option>' +
             '<option' + (status === 'Done'    ? ' selected' : '') + '>Done</option>' +
           '</select>' +
         '</div>' +
         '<div class="field">' +
-          '<label>Note to customer</label>' +
-          '<textarea class="note-input" data-idx="' + index + '" placeholder="Leave a note visible to the customer…">' +
+          '<label for="order-note-' + index + '">Note to customer</label>' +
+          '<textarea id="order-note-' + index + '" class="note-input" data-idx="' + index + '" aria-label="Note to customer for order ' + escapeHtml(orderId) + '" placeholder="Leave a note visible to the customer…">' +
             escapeHtml(order['Owner Note'] || '') +
           '</textarea>' +
         '</div>' +
@@ -247,6 +254,13 @@ OrderBoard.prototype.saveOrder = function (button) {
 
       order['Status'] = newStatus;
       order['Owner Note'] = note;
+      delete card.dataset.dirty;
+
+      const badge = card.querySelector('.order-head .badge');
+      if (badge) {
+        badge.className = 'badge ' + (newStatus === 'Ongoing' ? 'ongoing' : newStatus === 'Done' ? 'done' : '');
+        badge.textContent = newStatus;
+      }
 
       button.textContent = '✓ Saved';
       button.classList.add('saved');
@@ -255,6 +269,11 @@ OrderBoard.prototype.saveOrder = function (button) {
       // the backend sends an email or SMS at that point, so let the owner know.
       if (isNowDone && !wasAlreadyDone) {
         self.showNotifyTag(card, contactIsEmail, !!contact);
+      }
+
+      const activeStatus = self.statusFilterEl.value;
+      if (activeStatus && activeStatus !== '__unread' && activeStatus !== newStatus) {
+        self.applyFilters();
       }
 
       setTimeout(function () {
@@ -278,7 +297,7 @@ OrderBoard.prototype.showNotifyTag = function (card, isEmail, hasContact) {
 
   const tag = document.createElement('span');
   tag.className = 'notice-tag ' + (isEmail ? 'email' : 'sms');
-  tag.textContent = isEmail ? '📧 Email sent to customer' : '📱 SMS sent to customer';
+  tag.textContent = 'Order marked Done. Notification delivery is not confirmed.';
   actionsRow.insertBefore(tag, actionsRow.firstChild);
 
   setTimeout(function () {
@@ -375,13 +394,35 @@ OrderBoard.prototype.refreshUnread = function () {
     .catch(function () { return true; });
 };
 
+OrderBoard.prototype.refreshOrders = function () {
+  const self = this;
+
+  // Do not overwrite unsaved edits or collapse an open conversation.
+  if (this.listEl.querySelector('.order[data-dirty="1"]')) return Promise.resolve(false);
+  if (this.listEl.querySelector('.chat-panel:not(.hidden), .roster-panel:not(.hidden)')) return Promise.resolve(false);
+
+  const page = this.currentPage;
+  return callApi('getOrders', { passcode: this.getPasscode() })
+    .then(function (res) {
+      if (!res || res.status !== 'ok' || !Array.isArray(res.orders)) return false;
+      self.allOrders = res.orders;
+      self.lastOrderRefresh = Date.now();
+      self.applyFilters();
+      self.currentPage = Math.min(page, Math.max(1, Math.ceil(self.filteredOrders.length / ORDERS_PER_PAGE)));
+      self.render();
+      return true;
+    })
+    .catch(function () { return false; });
+};
+
 OrderBoard.prototype.startPolling = function () {
   const self = this;
   if (this.pollTimer) return;
   this.pollTimer = setInterval(function () {
     if (document.hidden) return;
     self.refreshUnread().then(function (ok) {
-      if (ok === false) { clearInterval(self.pollTimer); self.pollTimer = null; }
+      if (ok === false) { clearInterval(self.pollTimer); self.pollTimer = null; return; }
+      if (Date.now() - self.lastOrderRefresh >= 60000) self.refreshOrders();
     });
   }, 30000);
 };
