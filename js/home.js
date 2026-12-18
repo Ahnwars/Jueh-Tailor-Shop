@@ -456,6 +456,42 @@ function setupOrderForm() {
     });
   }
 
+  // Clear unfinished order details whenever the homepage is first shown or
+  // restored after refresh/back navigation. Submitted orders remain in Sheets.
+  function clearUnsubmittedOrderForm() {
+    window.setTimeout(function () {
+      form.reset();
+      roster.reset();
+      clearFieldErrors();
+
+      if (message) {
+        message.textContent = '';
+        message.className = 'form-message';
+      }
+
+      var fileInput = document.getElementById('design-file');
+      var chosen = document.getElementById('file-chosen');
+      var chosenName = document.getElementById('file-chosen-name');
+      var dropUi = document.getElementById('file-drop-ui');
+      if (fileInput) fileInput.value = '';
+      if (chosen) chosen.classList.add('hidden');
+      if (chosenName) chosenName.textContent = '';
+      if (dropUi) dropUi.style.display = '';
+
+      submitting = false;
+      if (siteOpen) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Send Order Request';
+      } else {
+        markClosed();
+      }
+    }, 0);
+  }
+
+  form.setAttribute('autocomplete', 'off');
+  clearUnsubmittedOrderForm();
+  window.addEventListener('pageshow', clearUnsubmittedOrderForm);
+
   function isValidContact(value) {
     const digitsOnly = value.replace(/\s/g, '');
     const looksLikePhone = /^[\d\-+()]{7,15}$/.test(digitsOnly);
