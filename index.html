@@ -21,9 +21,9 @@
 </head>
 <body>
 
-<div class="consent" id="consent">
+<div class="consent" id="consent" role="dialog" aria-modal="true" aria-labelledby="consent-title">
   <div class="consent-box">
-    <h2>Before you continue 👋</h2>
+    <h2 id="consent-title">Before you continue</h2>
     <p>Jueh Tailoring needs your basic info (name, contact, order details) to process your order. Here's what you should know:</p>
     <ul class="consent-list">
       <li>🔒 Your info is only used for your order — never sold or shared.</li>
@@ -32,7 +32,7 @@
       <li>📄 Full details: <a href="policy.html" target="_blank" rel="noopener">Privacy Policy &amp; Terms of Service</a></li>
     </ul>
     <label class="consent-check">
-      <input type="checkbox" id="consent-checkbox">
+      <input type="checkbox" id="consent-checkbox" aria-label="Agree to the terms and privacy policy">
       I have read and agree to the terms above.
     </label>
     <button class="btn btn-primary btn-block" id="consent-agree" type="button" disabled>Agree &amp; Continue</button>
@@ -54,6 +54,7 @@
       <li><a href="#services">Services</a></li>
       <li><a href="#order">Order</a></li>
       <li><a href="#faq">FAQ</a></li>
+      <li><a href="lookup.html">Track Order</a></li>
     </ul>
     <div class="header-actions">
       <a href="lookup.html" class="btn btn-outline btn-small">Track Order</a>
@@ -189,7 +190,7 @@
           </div>
           <div class="field">
             <label for="quantity">Quantity <span class="required">*</span></label>
-            <input type="number" id="quantity" name="quantity" min="1" placeholder="e.g. 15" required>
+            <input type="number" id="quantity" name="quantity" min="1" max="1000" step="1" inputmode="numeric" placeholder="e.g. 15" required>
             <span class="field-error" id="quantity-error"></span>
           </div>
         </div>
@@ -226,11 +227,11 @@
           <div class="field">
             <label for="design-file">Design File <span class="label-note">(optional)</span></label>
             <div class="file-drop" id="file-drop">
-              <input type="file" id="design-file" name="designFile" accept="image/*,.pdf,.ai,.svg" aria-describedby="file-hint">
+              <input type="file" id="design-file" name="designFile" accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf" aria-describedby="file-hint">
               <div class="file-drop-ui" id="file-drop-ui" aria-hidden="true">
                 <span class="file-drop-icon">📎</span>
                 <span class="file-drop-text">Click to attach or drag &amp; drop</span>
-                <small id="file-hint">PNG, JPG, PDF, AI, SVG — max 10 MB</small>
+                <small id="file-hint">JPG, PNG, WEBP, PDF — max 5 MB</small>
               </div>
               <div class="file-chosen hidden" id="file-chosen">
                 <span class="file-chosen-name" id="file-chosen-name"></span>
@@ -333,7 +334,7 @@
     </div>
     <div class="footer-bottom">
       <span>© 2026 Jueh Tailoring. All rights reserved.</span>
-      <span>Built by <a href="#">Criss</a></span>
+      <span>Built by Criss</span>
     </div>
   </div>
 </footer>
