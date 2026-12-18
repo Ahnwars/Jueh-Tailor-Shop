@@ -340,8 +340,17 @@ function handleRequest_(p, method) {
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > 1000) return errorOut_('Quantity must be between 1 and 1000.');
 
     var cacheKey = 'new_order_' + hashToken_(normalizeContact_(contact)).slice(0, 40);
-    var cache = CacheService.getScriptCache();
-    if (cache.get(cacheKey)) return errorOut_('Please wait one minute before submitting another order with this contact.');
+    var cache = null;
+    try {
+      cache = CacheService.getScriptCache();
+      if (cache.get(cacheKey)) {
+        return errorOut_('Please wait one minute before submitting another order with this contact.');
+      }
+    } catch (cacheReadErr) {
+      // Cache is only a duplicate-submission guard; an outage must not block orders.
+      Logger.log('Order cooldown cache read warning: ' + cacheReadErr.message);
+      cache = null;
+    }
     var lock = LockService.getScriptLock();
     var orderId = '';
     var uploadToken = '';
@@ -357,8 +366,10 @@ function handleRequest_(p, method) {
       ]);
       // The cache is only a duplicate-submission guard. A cache outage must
       // not turn a successful Sheets append into a failed customer response.
-      try { cache.put(cacheKey, '1', 60); }
-      catch (cacheErr) { Logger.log('Order cooldown cache warning: ' + cacheErr.message); }
+      if (cache) {
+        try { cache.put(cacheKey, '1', 60); }
+        catch (cacheErr) { Logger.log('Order cooldown cache warning: ' + cacheErr.message); }
+      }
     } catch (err) {
       Logger.log('Order creation error: ' + err.message);
       return errorOut_('The order could not be saved. Please try again.');
