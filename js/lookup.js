@@ -79,7 +79,7 @@ document.addEventListener('DOMContentLoaded', function () {
       .catch(function () {
         chatSend.disabled = false;
         chatSend.textContent = 'Send';
-        chatError.textContent = 'Connection error. Please try again.';
+        chatError.textContent = 'We could not confirm whether your message was sent. Check the conversation before sending it again.';
       });
   }
 
