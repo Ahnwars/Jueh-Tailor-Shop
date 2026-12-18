@@ -687,3 +687,10 @@ section {
 .roster-summary { margin: 10px 0 0; color: var(--muted); font-size: .85rem; }
 .roster-summary:empty { display: none; }
 .roster-summary .warn { color: var(--err); font-weight: 600; }
+
+/* Keep the consent dialog usable on short and narrow screens. */
+.consent-box {
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
