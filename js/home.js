@@ -655,20 +655,20 @@ function setupOrderForm() {
   function submitOrder(payload, rosterRows) {
     callApi('newOrder', payload)
       .then(function (res) {
-        submitting = false;
-        submitBtn.disabled = false;
-        submitBtn.textContent = 'Send Order Request';
-
         if (!res || res.status !== 'ok') {
+          submitting = false;
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Send Order Request';
           message.className = 'form-message error show';
           message.textContent = (res && res.message) || 'Something went wrong. Please try again.';
           return;
         }
 
         const orderId = res.orderId;
-        if (navigator.clipboard) {
-          navigator.clipboard.writeText(orderId).catch(function () {});
-        }
+        // Keep the form locked until roster/file handling is complete. The order
+        // is already saved, so another submit here could create a duplicate.
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Finishing…';
 
         // Capture what we still need, then clear the form straight away.
         const fileInput = document.getElementById('design-file');
