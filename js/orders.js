@@ -265,10 +265,10 @@ OrderBoard.prototype.saveOrder = function (button) {
       button.textContent = '✓ Saved';
       button.classList.add('saved');
 
-      // Show a small confirmation if this save just marked the order Done —
-      // the backend sends an email or SMS at that point, so let the owner know.
+      // The backend reports whether a customer email was queued. Queued does
+      // not mean delivered, so the owner sees the correct distinction.
       if (isNowDone && !wasAlreadyDone) {
-        self.showNotifyTag(card, contactIsEmail, !!contact);
+        self.showNotifyTag(card, contactIsEmail, !!contact, res.emailNotification);
       }
 
       const activeStatus = self.statusFilterEl.value;
@@ -288,21 +288,32 @@ OrderBoard.prototype.saveOrder = function (button) {
     });
 };
 
-OrderBoard.prototype.showNotifyTag = function (card, isEmail, hasContact) {
+OrderBoard.prototype.showNotifyTag = function (card, isEmail, hasContact, notification) {
   const actionsRow = card.querySelector('.order-actions');
   const existing = actionsRow.querySelector('.notice-tag');
   if (existing) existing.remove();
 
   if (!hasContact) return;
 
+  const result = notification || {};
   const tag = document.createElement('span');
-  tag.className = 'notice-tag ' + (isEmail ? 'email' : 'sms');
-  tag.textContent = 'Order marked Done. Notification delivery is not confirmed.';
+  tag.className = 'notice-tag' + (isEmail ? ' email' : '');
+
+  if (!isEmail) {
+    tag.textContent = 'Order marked Done. No email was queued because the contact is a phone number.';
+  } else if (result.queued && result.alreadyQueued) {
+    tag.textContent = 'Completion email was already queued or processed.';
+  } else if (result.queued) {
+    tag.textContent = 'Completion email queued. Delivery is not yet confirmed.';
+  } else {
+    tag.textContent = 'Order saved, but the completion email was not queued. Check EmailQueue.';
+  }
+
   actionsRow.insertBefore(tag, actionsRow.firstChild);
 
   setTimeout(function () {
     if (tag.parentNode) tag.parentNode.removeChild(tag);
-  }, 6000);
+  }, 7000);
 };
 
 OrderBoard.prototype.renderPager = function (pageCount) {
