@@ -52,6 +52,9 @@ function getEmailQueueSheet_() {
   if (sheet.getLastRow() === 0) {
     sheet.appendRow(EMAIL_QUEUE_HEADERS);
     sheet.setFrozenRows(1);
+    sheet.getRange('A:B').setNumberFormat('@');
+    sheet.getRange('D:F').setNumberFormat('@');
+    try { sheet.hideSheet(); } catch (ignore) {}
     return sheet;
   }
 
@@ -75,6 +78,7 @@ function getEmailQueueSheet_() {
 function queueEmail_(to, subject, body, dedupeKey) {
   var recipient = String(to || '').trim();
   var key = String(dedupeKey || '').trim().slice(0, 180);
+  var storedKey = safeText_(key, 180);
   if (!isEmailContact_(recipient)) return { queued: false, reason: 'invalid_email' };
   if (!key) return { queued: false, reason: 'missing_dedupe_key' };
 
@@ -87,7 +91,7 @@ function queueEmail_(to, subject, body, dedupeKey) {
     var lastRow = sheet.getLastRow();
     if (lastRow >= 2) {
       var match = sheet.getRange(2, 2, lastRow - 1, 1)
-        .createTextFinder(key).matchEntireCell(true).findNext();
+        .createTextFinder(storedKey).matchEntireCell(true).findNext();
       if (match) {
         var existingRow = match.getRow();
         var existingStatus = String(sheet.getRange(existingRow, 7).getValue() || '');
@@ -96,7 +100,7 @@ function queueEmail_(to, subject, body, dedupeKey) {
     }
 
     sheet.appendRow([
-      Utilities.getUuid(), safeText_(key, 180), new Date(), safeText_(recipient, 150),
+      Utilities.getUuid(), storedKey, new Date(), safeText_(recipient, 150),
       safeText_(String(subject || 'Jueh Tailoring update').replace(/[\r\n]+/g, ' '), 180),
       safeText_(body || '', 10000), 'Pending', 0, new Date(), '', '', ''
     ]);
