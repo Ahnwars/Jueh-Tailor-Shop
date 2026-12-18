@@ -198,6 +198,6 @@ Inbox.prototype.send = function () {
     .catch(function () {
       btn.disabled = false;
       btn.textContent = 'Send';
-      errorEl.textContent = 'Connection error. Try again.';
+      errorEl.textContent = 'We could not confirm whether your message was sent. Refresh the conversation before sending it again.';
     });
 };
