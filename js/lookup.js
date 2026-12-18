@@ -31,6 +31,7 @@ document.addEventListener('DOMContentLoaded', function () {
   var chatSend   = document.getElementById('chat-send');
   var chatError  = document.getElementById('chat-error');
   var chatTimer  = null;
+  var statusTimer = null;
 
   /* ── messaging ── */
 
@@ -54,7 +55,35 @@ document.addEventListener('DOMContentLoaded', function () {
     chatError.textContent = '';
     loadChat();
     clearInterval(chatTimer);
-    chatTimer = setInterval(function () { if (!document.hidden) loadChat(); }, 20000);
+    chatTimer = setInterval(function () {
+      if (!document.hidden) {
+        loadChat();
+        refreshOrderStatus();
+      }
+    }, 20000);
+    clearInterval(statusTimer);
+    statusTimer = setInterval(function () {
+      if (!document.hidden) refreshOrderStatus();
+    }, 30000);
+  }
+
+  function refreshOrderStatus() {
+    if (!lastOrderId || !lastContact) return;
+    callApi('lookupOrder', { orderId: lastOrderId, contact: lastContact })
+      .then(function (res) {
+        if (!res || res.status !== 'ok' || lastOrderId !== res.order['OrderID']) return;
+        var status = res.order['Status'] || 'New';
+        var badgeClass = status === 'Ongoing' ? 'ongoing' : status === 'Done' ? 'done' : '';
+        badgeWrap.innerHTML = '<span class="badge ' + badgeClass + '">' + escapeHtml(status) + '</span>';
+        if (res.order['Owner Note']) {
+          noteBox.classList.remove('hidden');
+          noteText.textContent = res.order['Owner Note'];
+        } else {
+          noteBox.classList.add('hidden');
+          noteText.textContent = '';
+        }
+      })
+      .catch(function () {});
   }
 
   function sendChat() {
@@ -188,9 +217,11 @@ document.addEventListener('DOMContentLoaded', function () {
       textarea.style.cssText = 'position:fixed;opacity:0';
       document.body.appendChild(textarea);
       textarea.select();
-      document.execCommand('copy');
+      var copied = false;
+      try { copied = document.execCommand('copy'); } catch (ignore) {}
       document.body.removeChild(textarea);
-      showCopied();
+      if (copied) showCopied();
+      else copyBtn.textContent = 'Copy failed — select ID manually';
     }
   });
 
@@ -248,7 +279,7 @@ document.addEventListener('DOMContentLoaded', function () {
         orders.forEach(function (o) {
           var statusClass = o.status === 'Ongoing' ? 'ongoing' : o.status === 'Done' ? 'done' : '';
           html +=
-            '<div class="recover-row" data-id="' + escapeHtml(o.orderId) + '">' +
+            '<div class="recover-row" role="button" tabindex="0" data-id="' + escapeHtml(o.orderId) + '" aria-label="Select order ' + escapeHtml(o.orderId) + '">' +
               '<span class="recover-id">'   + escapeHtml(o.orderId)  + '</span>' +
               '<span class="recover-item">' + escapeHtml(o.itemType) + '</span>' +
               '<span class="recover-date">' + escapeHtml(formatDate(o.timestamp)) + '</span>' +
@@ -260,13 +291,20 @@ document.addEventListener('DOMContentLoaded', function () {
         recoverResults.classList.remove('hidden');
 
         recoverResults.querySelectorAll('.recover-row').forEach(function (row) {
-          row.addEventListener('click', function () {
+          function selectRecoveredOrder() {
             orderIdInput.value = row.dataset.id;
             contactInput.value = contact;
             recoverCard.classList.add('hidden');
             forgotToggle.textContent = 'Forgot your Order ID?';
             window.scrollTo({ top: 0, behavior: 'smooth' });
             setTimeout(runLookup, 200);
+          }
+          row.addEventListener('click', selectRecoveredOrder);
+          row.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              selectRecoveredOrder();
+            }
           });
         });
       })
@@ -282,11 +320,24 @@ document.addEventListener('DOMContentLoaded', function () {
 
   /* ── auto-fill from URL params (redirect after order) ── */
 
-  var params           = new URLSearchParams(window.location.search);
-  var prefilledId      = params.get('orderId');
-  var prefilledContact = params.get('contact');
+  var pendingLookup = null;
+  try {
+    var storedLookup = sessionStorage.getItem('jt_pending_lookup');
+    if (storedLookup) {
+      pendingLookup = JSON.parse(storedLookup);
+      sessionStorage.removeItem('jt_pending_lookup');
+    }
+  } catch (ignore) {}
 
-  if (prefilledId)      orderIdInput.value = prefilledId;
+  // Support older links, then immediately remove contact details from the URL.
+  var params = new URLSearchParams(window.location.search);
+  var prefilledId = (pendingLookup && pendingLookup.orderId) || params.get('orderId');
+  var prefilledContact = (pendingLookup && pendingLookup.contact) || params.get('contact');
+  if (window.location.search) {
+    window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
+  }
+
+  if (prefilledId) orderIdInput.value = prefilledId;
   if (prefilledContact) contactInput.value = prefilledContact;
   if (prefilledId && prefilledContact) setTimeout(runLookup, 300);
 });
