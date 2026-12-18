@@ -175,7 +175,7 @@
       .catch(function () {
         beginBtn.disabled = false;
         beginBtn.textContent = 'Start chat';
-        startError.textContent = 'Connection error. Please try again.';
+        startError.textContent = 'We could not confirm whether your chat started. Refresh and check before starting another chat.';
       });
   }
 
@@ -204,7 +204,7 @@
       .catch(function () {
         sendBtn.disabled = false;
         sendBtn.textContent = 'Send';
-        convoError.textContent = 'Connection error. Please try again.';
+        convoError.textContent = 'We could not confirm whether your message was sent. Check the conversation before sending it again.';
       });
   }
 
