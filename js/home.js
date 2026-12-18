@@ -229,72 +229,123 @@ function setupFileDrop() {
 }
 
 /*
- * uploadDesignFile — sends the file to Apps Script via a hidden <form> POST
- * targeting a hidden <iframe>. This sidesteps the CORS restriction on
- * cross-origin XHR/fetch while still delivering the data server-side.
- * Because we cannot read the iframe's response, this is fire-and-forget:
- * the order is already saved; Apps Script will attach the Drive link to it.
+ * Uploads a design through Apps Script's hidden iframe response bridge.
+ * The server must return a request-correlated jt-api-result postMessage.
  */
 function uploadDesignFile(file, orderId, uploadToken) {
-  return new Promise(function (resolve) {
+  return new Promise(function (resolve, reject) {
     var reader = new FileReader();
+    var settled = false;
+    var requestId = 'jt_upload_' +
+      (window.crypto && typeof window.crypto.randomUUID === 'function'
+        ? window.crypto.randomUUID().replace(/-/g, '')
+        : Date.now() + '_' + Math.random().toString(36).slice(2));
+    var frameName = 'jt_upload_frame_' + requestId;
+    var iframe = document.createElement('iframe');
+    var form = document.createElement('form');
+    var timer;
 
-    reader.onload = function (evt) {
-      // Strip the data:mime;base64, prefix — keep only the raw base64
-      var base64Data = evt.target.result.split(',')[1];
+    function cleanup() {
+      window.removeEventListener('message', onMessage);
+      if (timer) clearTimeout(timer);
+      if (form.parentNode) form.parentNode.removeChild(form);
+      if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+    }
 
-      // Unique iframe name so concurrent uploads don't collide
-      var frameName = 'jt-upload-' + Date.now();
+    function finish(callback, value) {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      callback(value);
+    }
 
-      var iframe = document.createElement('iframe');
+    function onMessage(event) {
+      var data = event.data;
+      if (!data || data.type !== 'jt-api-result' || data.requestId !== requestId) return;
+      if (data.result && data.result.status === 'ok') finish(resolve, data.result);
+      else finish(reject, new Error((data.result && data.result.message) || 'The server rejected the design file.'));
+    }
+
+    reader.onerror = function () {
+      finish(reject, new Error('Your design file could not be read.'));
+    };
+
+    reader.onload = function (event) {
+      var dataUrl = String(event.target.result || '');
+      var comma = dataUrl.indexOf(',');
+      if (comma < 0) {
+        finish(reject, new Error('The design file could not be prepared.'));
+        return;
+      }
+
       iframe.name = frameName;
       iframe.style.display = 'none';
-      document.body.appendChild(iframe);
+      iframe.setAttribute('aria-hidden', 'true');
 
-      var form = document.createElement('form');
-      form.method  = 'POST';
-      form.action  = window.SHEETS_WEBAPP_URL || '';
-      form.target  = frameName;
-      // application/x-www-form-urlencoded so Apps Script reads e.parameter
+      form.method = 'POST';
+      form.action = window.SHEETS_WEBAPP_URL || '';
+      form.target = frameName;
       form.enctype = 'application/x-www-form-urlencoded';
+      form.style.display = 'none';
 
       var fields = {
-        action:      'uploadFile',
-        orderId:     orderId,
+        action: 'uploadFile',
+        responseMode: 'iframe',
+        requestId: requestId,
+        orderId: orderId,
         uploadToken: uploadToken,
-        filename:    file.name,
-        mimeType:    file.type || 'application/octet-stream',
-        data:        base64Data
+        filename: file.name,
+        mimeType: file.type || uploadMimeFromName_(file.name),
+        data: dataUrl.slice(comma + 1)
       };
 
       Object.keys(fields).forEach(function (key) {
-        var inp   = document.createElement('input');
-        inp.type  = 'hidden';
-        inp.name  = key;
-        inp.value = fields[key];
-        form.appendChild(inp);
+        var input = document.createElement('input');
+        input.type = 'hidden';
+        input.name = key;
+        input.value = fields[key];
+        form.appendChild(input);
       });
 
+      window.addEventListener('message', onMessage);
+      timer = setTimeout(function () {
+        finish(reject, new Error('The design upload timed out. Your order may still be saved.'));
+      }, 60000);
+
+      document.body.appendChild(iframe);
       document.body.appendChild(form);
-      form.submit();
 
-      // Clean up DOM after a few seconds — the POST already happened
-      setTimeout(function () {
-        if (form.parentNode)   form.parentNode.removeChild(form);
-        if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-      }, 6000);
-
-      // Resolve right away — the upload continues in the background
-      resolve();
-    };
-
-    reader.onerror = function () {
-      // Don't block the redirect if the file can't be read
-      resolve();
+      try {
+        form.submit();
+      } catch (error) {
+        finish(reject, error);
+      }
     };
 
     reader.readAsDataURL(file);
   });
+}
+
+function uploadMimeFromName_(filename) {
+  var ext = String(filename || '').toLowerCase().split('.').pop();
+  var types = {
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    png: 'image/png',
+    webp: 'image/webp',
+    pdf: 'application/pdf'
+  };
+  return types[ext] || '';
+}
+
+function validateDesignFile_(file) {
+  if (!file) return '';
+  var mime = file.type || uploadMimeFromName_(file.name);
+  var allowed = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+  if (allowed.indexOf(mime) === -1) return 'Use a JPG, PNG, WEBP, or PDF file.';
+  if (file.size > 5 * 1024 * 1024) return 'The file must be 5 MB or smaller.';
+  if (file.size <= 0) return 'The selected file is empty.';
+  return '';
 }
 
 /* ---------- Team roster ---------- */
@@ -350,7 +401,6 @@ function setupRoster() {
     const rows = read();
     if (!rows.length) { summaryEl.innerHTML = ''; return; }
 
-    quantityEl.value = rows.length;
 
     const seen = {};
     const dupes = [];
@@ -490,7 +540,10 @@ function setupOrderForm() {
 
   form.setAttribute('autocomplete', 'off');
   clearUnsubmittedOrderForm();
-  window.addEventListener('pageshow', clearUnsubmittedOrderForm);
+  window.addEventListener('pageshow', function (event) {
+    // Preserve an unfinished form when the browser restores this page from BFCache.
+    if (!event.persisted) clearUnsubmittedOrderForm();
+  });
 
   function isValidContact(value) {
     const digitsOnly = value.replace(/\s/g, '');
@@ -509,8 +562,8 @@ function setupOrderForm() {
         setFieldError(id, 'Required.');
       } else if (id === 'contact' && !isValidContact(value)) {
         setFieldError(id, 'Enter a valid phone or email.');
-      } else if (id === 'quantity' && Number(value) < 1) {
-        setFieldError(id, 'Must be at least 1.');
+      } else if (id === 'quantity' && (!Number.isInteger(Number(value)) || Number(value) < 1 || Number(value) > 1000)) {
+        setFieldError(id, 'Enter a whole number from 1 to 1000.');
       } else {
         setFieldError(id, '');
       }
@@ -540,7 +593,17 @@ function setupOrderForm() {
       setFieldError('contact', 'Enter a valid phone or email.'); valid = false;
     }
     if (!itemType) { setFieldError('itemType', 'Required.'); valid = false; }
-    if (!quantity || Number(quantity) < 1) { setFieldError('quantity', 'Enter a valid quantity.'); valid = false; }
+    if (!quantity || !Number.isInteger(Number(quantity)) || Number(quantity) < 1 || Number(quantity) > 1000) {
+      setFieldError('quantity', 'Enter a whole number from 1 to 1000.'); valid = false;
+    }
+    const designInput = document.getElementById('design-file');
+    const selectedDesign = designInput && designInput.files && designInput.files[0];
+    const designError = validateDesignFile_(selectedDesign);
+    if (designError) {
+      const errorEl = document.getElementById('designFile-error');
+      if (errorEl) errorEl.textContent = designError;
+      valid = false;
+    }
     if (deadline && deadline < phToday()) { setFieldError('deadline', 'Cannot be in the past.'); valid = false; }
 
     const rosterResult = roster.collect();
@@ -627,10 +690,21 @@ function setupOrderForm() {
           const delay = rosterOk ? 1200 : 5000;
 
           if (chosenFile) {
-            message.textContent = '✅ Order received! Uploading your design file…' + note;
-            return uploadDesignFile(chosenFile, orderId, res.uploadToken).then(function () {
-              redirect(orderId, payload.contact, delay);
-            });
+            message.textContent = 'Order received. Uploading your design file…' + note;
+            return uploadDesignFile(chosenFile, orderId, res.uploadToken)
+              .then(function () {
+                message.className = 'form-message success show';
+                message.innerHTML = 'Order received and design file uploaded. Your Order ID is <strong>' +
+                  escapeHtml(orderId) + '</strong>. Redirecting to tracking…';
+                redirect(orderId, payload.contact, delay);
+              })
+              .catch(function (uploadError) {
+                message.className = 'form-message error show';
+                message.innerHTML = 'Your order was saved, but the design file was not attached. Save this Order ID: <strong>' +
+                  escapeHtml(orderId) + '</strong>. Please contact the shop and provide the file. ' +
+                  escapeHtml(uploadError && uploadError.message ? uploadError.message : '');
+                redirect(orderId, payload.contact, 7000);
+              });
           }
           message.className = 'form-message ' + (rosterOk ? 'success' : 'error') + ' show';
           message.innerHTML = '✅ Order received! Your ID is <strong>' + escapeHtml(orderId) + '</strong> — redirecting…' + escapeHtml(note);
@@ -658,8 +732,16 @@ function setupOrderForm() {
     setTimeout(function () {
       document.body.classList.add('leaving');
       setTimeout(function () {
-        const params = new URLSearchParams({ orderId: orderId, contact: contact });
-        window.location.href = 'lookup.html?' + params.toString();
+        // Keep the contact out of the address bar, browser history, and copied URLs.
+        try {
+          sessionStorage.setItem('jt_pending_lookup', JSON.stringify({
+            orderId: orderId,
+            contact: contact
+          }));
+        } catch (storageError) {
+          // The customer can still enter the Order ID and contact manually.
+        }
+        window.location.href = 'lookup.html';
       }, 300);
     }, delayMs || 1200);
   }
