@@ -709,3 +709,9 @@ main {
 .inbox-empty { padding: 14px; color: var(--muted); font-size: .85rem; text-align: center; }
 .inbox-chat-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 10px; }
 .inbox-who { color: var(--muted); font-size: .85rem; }
+
+/* Keyboard focus for selectable order-recovery results. */
+.recover-row[role="button"]:focus-visible {
+  outline: 3px solid var(--amber, #d89b32);
+  outline-offset: 2px;
+}
