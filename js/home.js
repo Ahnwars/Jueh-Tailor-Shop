@@ -24,7 +24,27 @@ function setupConsent() {
   const agreeBtn = document.getElementById('consent-agree');
   const leaveBtn = document.getElementById('consent-leave');
 
+  const previousFocus = document.activeElement;
   overlay.classList.add('open');
+  checkbox.focus();
+
+  // Keep keyboard focus inside the required consent dialog.
+  overlay.addEventListener('keydown', function (event) {
+    if (event.key !== 'Tab') return;
+    const focusable = Array.prototype.slice.call(
+      overlay.querySelectorAll('a[href], input:not([disabled]), button:not([disabled])')
+    );
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && (document.activeElement === first || !overlay.contains(document.activeElement))) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  });
 
   checkbox.addEventListener('change', function () {
     agreeBtn.disabled = !checkbox.checked;
@@ -33,6 +53,7 @@ function setupConsent() {
   agreeBtn.addEventListener('click', function () {
     localStorage.setItem('jt_consent', '1');
     overlay.classList.remove('open');
+    if (previousFocus && typeof previousFocus.focus === 'function') previousFocus.focus();
   });
 
   leaveBtn.addEventListener('click', function () {
