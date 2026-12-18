@@ -721,7 +721,7 @@ function setupOrderForm() {
               })
               .catch(function (uploadError) {
                 message.className = 'form-message error show';
-                message.innerHTML = 'Your order was saved, but the design file was not attached. Save this Order ID: <strong>' +
+                message.innerHTML = 'Your order was saved, but we could not confirm the design upload. Save this Order ID: <strong>' +
                   escapeHtml(orderId) + '</strong>. Please contact the shop and provide the file. ' +
                   escapeHtml(uploadError && uploadError.message ? uploadError.message : '');
                 redirect(orderId, payload.contact, 7000);
