@@ -46,8 +46,11 @@
     <p>When you place an order through our website, we collect:</p>
     <ul>
       <li><strong>Identity &amp; Contact Data:</strong> Your name and phone number or email address.</li>
-      <li><strong>Order Data:</strong> Item type, quantity, needed-by date, and any notes you provide.</li>
-      <li><strong>Usage Data:</strong> Basic browser and device information collected automatically by our hosting platform (GitHub Pages).</li>
+      <li><strong>Order Data:</strong> Item type, quantity, sizes, team roster details (if provided), design instructions, requested deadline, budget range, and order status.</li>
+      <li><strong>Uploaded Files:</strong> Design images or documents you attach to an order. Files are stored in the shop's Google Drive folder.</li>
+      <li><strong>Messages:</strong> Messages sent through order chat or the website chat, along with the identifiers and contact details needed to keep the conversation linked to you.</li>
+      <li><strong>Browser Storage:</strong> The site may use local or session storage for preferences, consent, chat-session continuity, and temporary order-tracking handoff data.</li>
+      <li><strong>Usage Data:</strong> Basic browser and device information that may be collected by our hosting platform (GitHub Pages).</li>
     </ul>
     <p>We do <strong>not</strong> collect payment card details, body measurements, government IDs, or sensitive personal information through this website.</p>
 
@@ -59,7 +62,7 @@
     </ul>
 
     <h3>Data Storage &amp; Third Parties</h3>
-    <p>Order data is stored in <strong>Google Sheets</strong> via Google Apps Script, hosted on Google's servers under <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google's Privacy Policy</a>. Our website is hosted on <strong>GitHub Pages</strong> under <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" target="_blank" rel="noopener">GitHub's Privacy Statement</a>. We do not sell, rent, or share your personal data with any other third parties.</p>
+    <p>Order and conversation records are processed through <strong>Google Sheets and Google Apps Script</strong>. Design files are stored in the shop's <strong>Google Drive</strong> account. The website is hosted on <strong>GitHub Pages</strong>. If SMS notifications are enabled, phone numbers and message content needed to send those notifications are processed by <strong>TextBee</strong>. These providers process information to deliver their services under their own privacy terms. Jueh Tailoring does not sell customer personal information.</p>
 
     <h3>Data Retention</h3>
     <p>Order records are retained for a minimum of <strong>one (1) year</strong> for business and legal compliance purposes, after which they may be deleted at the owner's discretion.</p>
@@ -109,8 +112,9 @@
     <h3>What We Use</h3>
     <p>This website uses minimal browser storage to improve your experience:</p>
     <ul>
-      <li><strong>Session Storage:</strong> Used temporarily (within your browser tab) to remember your passcode on the owner/admin pages so you don't need to re-enter it on refresh. This data is never sent to our servers and is cleared when you close the tab.</li>
-      <li><strong>URL Parameters:</strong> After submitting an order, your Order ID and contact info are passed as URL parameters to the order-lookup page for convenience. These are not stored beyond that page visit.</li>
+      <li><strong>Session Storage:</strong> Used for temporary owner/admin sign-in state and to pass an Order ID and contact to the tracking page after order submission. Tracking handoff data is removed after it is read. Owner/admin credentials are sent to the Apps Script backend when protected actions are requested; they are not authentication-free local data.</li>
+      <li><strong>Local Storage:</strong> May retain consent, display preferences, and website-chat session details so a conversation can continue on the same browser. On a shared device, another person using the same browser profile may be able to access an existing chat session until it is cleared.</li>
+      <li><strong>Address Bar:</strong> New order submissions use session storage rather than putting the customer's contact information in the tracking URL. Older tracking links may still contain URL parameters; the tracking page removes them after reading.</li>
     </ul>
     <p>We do <strong>not</strong> use analytics trackers, advertising pixels, or third-party marketing cookies.</p>
 
@@ -118,7 +122,7 @@
     <p>Our hosting provider, GitHub Pages (Microsoft), may collect standard server logs including your IP address and browser information for infrastructure and security purposes. See <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" target="_blank" rel="noopener">GitHub's Privacy Statement</a> for details.</p>
 
     <h3>Managing Storage</h3>
-    <p>You can clear session storage at any time by closing your browser tab or clearing your browser's site data. This will log you out of the owner/admin pages.</p>
+    <p>You can clear browser storage through your browser's site-data controls. This may remove saved preferences and chat continuity and will log you out of owner/admin pages. If you use a shared device, close the chat or clear the site's stored data when finished. To request access, correction, or deletion of order information, contact Jueh Tailoring using the contact details on the main site.</p>
   </div>
 
 </div>
