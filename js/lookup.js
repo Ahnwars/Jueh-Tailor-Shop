@@ -56,10 +56,7 @@ document.addEventListener('DOMContentLoaded', function () {
     loadChat();
     clearInterval(chatTimer);
     chatTimer = setInterval(function () {
-      if (!document.hidden) {
-        loadChat();
-        refreshOrderStatus();
-      }
+      if (!document.hidden) loadChat();
     }, 20000);
     clearInterval(statusTimer);
     statusTimer = setInterval(function () {
