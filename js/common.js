@@ -10,7 +10,7 @@ const SHEETS_WEBAPP_URL =
 // Also expose on window so other scripts (home.js uploadDesignFile) can reach it
 window.SHEETS_WEBAPP_URL = SHEETS_WEBAPP_URL;
 
-const REQUEST_TIMEOUT_MS = 15000;
+const REQUEST_TIMEOUT_MS = 30000;
 
 /**
  * Calls the Google Apps Script backend using JSONP (GitHub Pages is static,
