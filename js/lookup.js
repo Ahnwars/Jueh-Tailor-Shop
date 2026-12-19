@@ -85,6 +85,16 @@ document.addEventListener('DOMContentLoaded', function () {
           noteBox.classList.add('hidden');
           noteText.textContent = '';
         }
+        var paymentSummary = document.getElementById('payment-summary-text');
+        if (paymentSummary) {
+          var total = Number(res.order['Agreed Total']) || 0;
+          var paid = Number(res.order['Amount Paid']) || 0;
+          paymentSummary.textContent = total > 0
+            ? 'Agreed total: ' + formatPaymentMoney(total) + ' · Paid: ' + formatPaymentMoney(paid) +
+              ' · Balance: ' + formatPaymentMoney(Math.max(0, total - paid)) +
+              ' · Payment status: ' + (res.order['Payment Status'] || 'Unpaid')
+            : 'The shop has not entered a confirmed quotation yet. No payment is due through this website.';
+        }
       })
       .catch(function () {});
   }
