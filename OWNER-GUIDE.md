@@ -39,8 +39,8 @@ The backup functions are included in `apps-script/Code.gs`, but are not active u
 4. Grant the requested Drive authorization.
 5. Run `createDailySpreadsheetBackup` once manually.
 6. Confirm a dated copy appears in the Drive folder **Jueh Tailoring Spreadsheet Backups**.
-7. Check Apps Script Triggers for the daily schedule.
-8. Restrict the backup folder to the owner and authorized staff.
+8. Check Apps Script Triggers for the daily schedule.
+9. Restrict the backup folder to the owner and authorized staff.
 
 A trigger is not proof of a usable backup. Periodically open a copy and test restoration without overwriting the live spreadsheet.
 
