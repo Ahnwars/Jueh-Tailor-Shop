@@ -342,7 +342,7 @@ OrderBoard.prototype.recordPayment = function (card) {
     reference: referenceInput.value.trim()
   }).then(function (res) {
     button.disabled = false;
-    button.textContent = 'Saving…';
+    button.textContent = 'Save quote / record payment';
     if (!res || res.status !== 'ok') {
       feedback.textContent = (res && res.message) || 'Payment was not recorded.';
       return;
