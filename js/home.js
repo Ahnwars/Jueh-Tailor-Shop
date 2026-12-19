@@ -9,7 +9,7 @@ document.addEventListener('DOMContentLoaded', function () {
   setupHeader();
   setupTheme();
   setupScrollReveal();
-  setupCounters();
+  setupCampaignMotion();
   setupFaq();
   setupOrderForm();
 });
@@ -81,8 +81,9 @@ function setupHeader() {
 
   menuBtn.addEventListener('click', function () {
     const open = header.classList.toggle('menu-open');
-    menuBtn.textContent = open ? '✕' : '☰';
+    menuBtn.textContent = open ? '−' : '+';
     menuBtn.setAttribute('aria-expanded', open);
+    menuBtn.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
   });
 
   document.addEventListener('click', function (event) {
@@ -97,7 +98,8 @@ function setupHeader() {
 
   function closeMenu() {
     header.classList.remove('menu-open');
-    menuBtn.textContent = '☰';
+    menuBtn.textContent = '+';
+    menuBtn.setAttribute('aria-label', 'Open menu');
     menuBtn.setAttribute('aria-expanded', 'false');
   }
 }
@@ -105,15 +107,17 @@ function setupHeader() {
 /* ---------- Dark mode ---------- */
 
 function setupTheme() {
+  // The campaign header no longer exposes a theme switch.
+  // Keep this guard so older cached markup cannot break page initialisation.
   const toggleBtn = document.getElementById('theme-btn');
-  const root = document.documentElement;
+  if (!toggleBtn) return;
 
+  const root = document.documentElement;
   const saved = localStorage.getItem('jt_theme');
   if (saved) {
     root.dataset.theme = saved;
     toggleBtn.textContent = saved === 'dark' ? '☀' : '🌙';
   }
-
   toggleBtn.addEventListener('click', function () {
     const goingDark = root.dataset.theme !== 'dark';
     root.dataset.theme = goingDark ? 'dark' : 'light';
@@ -126,6 +130,14 @@ function setupTheme() {
 
 function setupScrollReveal() {
   const items = document.querySelectorAll('.reveal');
+  if (!items.length) return;
+
+  if (!('IntersectionObserver' in window)) {
+    items.forEach(function (item) { item.classList.add('visible'); });
+    return;
+  }
+
+  document.body.classList.add('has-motion');
   const observer = new IntersectionObserver(
     function (entries) {
       entries.forEach(function (entry) {
@@ -135,12 +147,40 @@ function setupScrollReveal() {
         }
       });
     },
-    { threshold: 0.15, rootMargin: '0px 0px -40px 0px' }
+    { threshold: 0.12, rootMargin: '0px 0px -36px 0px' }
   );
+  items.forEach(function (item) { observer.observe(item); });
+}
 
-  items.forEach(function (item) {
-    observer.observe(item);
-  });
+function setupCampaignMotion() {
+  const hero = document.querySelector('.hero');
+  const photo = document.querySelector('.hero-photo');
+  const progress = document.getElementById('scroll-progress');
+  const reduceMotion = window.matchMedia &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduceMotion) return;
+
+  let frame = null;
+  function update() {
+    if (frame) return;
+    frame = window.requestAnimationFrame(function () {
+      frame = null;
+      const scrollable = document.documentElement.scrollHeight - window.innerHeight;
+      const pct = scrollable > 0 ? (window.scrollY / scrollable) * 100 : 0;
+      if (progress) progress.style.width = pct.toFixed(2) + '%';
+
+      if (hero && photo) {
+        const rect = hero.getBoundingClientRect();
+        if (rect.bottom > 0 && rect.top < window.innerHeight) {
+          const shift = Math.max(-18, Math.min(18, -rect.top * 0.035));
+          photo.style.setProperty('--hero-parallax', shift.toFixed(1) + 'px');
+        }
+      }
+    });
+  }
+  window.addEventListener('scroll', update, { passive: true });
+  window.addEventListener('resize', update, { passive: true });
+  update();
 }
 
 /* ---------- Animated stat counters ---------- */
