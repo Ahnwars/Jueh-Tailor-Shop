@@ -19,6 +19,28 @@ var EMAIL_QUEUE_MAX_ATTEMPTS = 4;
 var EMAIL_QUEUE_STALE_MS = 20 * 60 * 1000;
 var EMAIL_QUEUE_BATCH_SIZE = 3;
 
+// Public customer contact details already displayed on the Jueh Tailoring website.
+var JT_PUBLIC_SITE_URL_ = 'https://ahnwars.github.io/Jueh-Tailor-Shop/';
+var JT_TRACK_ORDER_URL_ = JT_PUBLIC_SITE_URL_ + 'lookup.html';
+var JT_SHOP_PHONE_DISPLAY_ = '0917-103-3957';
+var JT_SHOP_EMAIL_ = 'juehtailoring@gmail.com';
+var JT_SHOP_FACEBOOK_URL_ = 'https://www.facebook.com/profile.php?id=100090775430928';
+var JT_SHOP_ADDRESS_ = 'Purok-Centro, Tankulan, Manolo Fortich, Bukidnon';
+
+function customerEmailFooter_(orderId) {
+  var orderLine = orderId ? 'Order ID: ' + String(orderId) + '\n' : '';
+  return '\n\n----------------------------------------\n' +
+    'JUEH TAILORING | CUSTOMER INFORMATION\n' +
+    orderLine +
+    'Website: ' + JT_PUBLIC_SITE_URL_ + '\n' +
+    'Track your order: ' + JT_TRACK_ORDER_URL_ + '\n' +
+    'Call or text: ' + JT_SHOP_PHONE_DISPLAY_ + '\n' +
+    'Email: ' + JT_SHOP_EMAIL_ + '\n' +
+    'Facebook: ' + JT_SHOP_FACEBOOK_URL_ + '\n' +
+    'Shop location: ' + JT_SHOP_ADDRESS_ + '\n\n' +
+    'For order or website issues, contact the shop through these official channels and include your Order ID.';
+}
+
 function isEmailContact_(contact) {
   var value = String(contact || '').trim();
   return value.length <= 150 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
@@ -138,8 +160,8 @@ function queueOrderCreatedEmails_(order) {
       'We received your Jueh Tailoring order (' + orderId + ')',
       'Hi ' + name + ',\n\n' +
         'We have received your order request for ' + itemType + ' (quantity: ' + quantity + ').\n\n' +
-        'Your Order ID is ' + orderId + '. Keep this ID and use Track Order on the Jueh Tailoring website to check updates. Our team will contact you if we need more details.\n\n' +
-        'Thank you,\nJueh Tailoring\nManolo Fortich, Bukidnon',
+        'Your Order ID is ' + orderId + '. Keep this ID and use the Track Order link below to check updates. Our team will contact you if we need more details.' +
+        customerEmailFooter_(orderId),
       'order-received:' + orderId
     );
   }
@@ -189,8 +211,7 @@ function queueOrderStatusEmail_(contact, name, orderId, status, ownerNote) {
     'Order ID: ' + order + '\n' +
     'Current status: ' + label + '\n' +
     (note ? '\nShop note: ' + note + '\n' : '') +
-    '\nYou can also open Track Order on the Jueh Tailoring website to view the latest status.\n\n' +
-    'Thank you,\nJueh Tailoring\nManolo Fortich, Bukidnon';
+    customerEmailFooter_(order);
 
   return queueEmailBestEffort_(
     contact,
