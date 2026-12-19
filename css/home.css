@@ -907,26 +907,26 @@ section { padding-block: clamp(64px, 8vw, 104px); }
 .service p { max-width: 40ch; color: var(--muted); font-size: 14px; line-height: 1.75; }
 
 /* Replace unverifiable counters with actual service information */
-section[aria-label="Business statistics"] {
+section[aria-label="Business information"] {
   padding-block: 42px;
   background: var(--text);
   color: var(--page);
 }
-section[aria-label="Business statistics"] .steps {
+section[aria-label="Business information"] .steps {
   margin: 0;
 }
-section[aria-label="Business statistics"] .steps > div {
+section[aria-label="Business information"] .steps > div {
   padding: 8px 18px;
   border-left: 1px solid rgba(250,249,246,.22);
   text-align: left !important;
 }
-section[aria-label="Business statistics"] .steps > div:first-child { border-left: 0; }
-section[aria-label="Business statistics"] .step-number {
+section[aria-label="Business information"] .steps > div:first-child { border-left: 0; }
+section[aria-label="Business information"] .step-number {
   margin-bottom: 8px;
   color: #A7BCAA;
   font-size: 11px;
 }
-section[aria-label="Business statistics"] .steps p {
+section[aria-label="Business information"] .steps p {
   max-width: 32ch;
   color: #E2E5DF;
   font-size: 13px;
@@ -1043,9 +1043,9 @@ section[aria-label="Business statistics"] .steps p {
   .step h3 { margin-bottom: 6px; }
   .service-grid { grid-template-columns: 1fr; gap: 24px; }
   .service:nth-child(1), .service:nth-child(2), .service:nth-child(3) { grid-column: auto; min-height: 0; }
-  section[aria-label="Business statistics"] .steps { grid-template-columns: 1fr; gap: 14px; }
-  section[aria-label="Business statistics"] .steps > div { border-left: 0; border-top: 1px solid rgba(250,249,246,.22); padding: 14px 0 0; }
-  section[aria-label="Business statistics"] .steps > div:first-child { border-top: 0; }
+  section[aria-label="Business information"] .steps { grid-template-columns: 1fr; gap: 14px; }
+  section[aria-label="Business information"] .steps > div { border-left: 0; border-top: 1px solid rgba(250,249,246,.22); padding: 14px 0 0; }
+  section[aria-label="Business information"] .steps > div:first-child { border-top: 0; }
   #order-form { padding: 18px 14px; }
   .form-row { grid-template-columns: 1fr; gap: 12px; }
   .footer-top { grid-template-columns: 1fr; }
