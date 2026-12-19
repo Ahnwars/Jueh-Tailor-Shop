@@ -250,9 +250,20 @@ document.addEventListener('DOMContentLoaded', function () {
     ['pointerdown', 'keydown', 'touchstart', 'scroll'].forEach(function (eventName) {
       document.addEventListener(eventName, resetInactivityTimer, { passive: true });
     });
+    let hiddenAt = 0;
     document.addEventListener('visibilitychange', function () {
-      if (document.hidden) clearInactivityTimer();
-      else resetInactivityTimer();
+      if (document.hidden) {
+        hiddenAt = Date.now();
+        clearInactivityTimer();
+      } else if (hiddenAt) {
+        const awayFor = Date.now() - hiddenAt;
+        hiddenAt = 0;
+        if (awayFor >= INACTIVITY_LIMIT_MS) {
+          logout('You were logged out after being away for 15 minutes. Sign in again to protect customer information.');
+        } else {
+          resetInactivityTimer();
+        }
+      }
     });
   }
 
