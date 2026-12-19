@@ -24,7 +24,7 @@ function getMessagesSheet_() {
   if (!sheet) {
     sheet = ss.insertSheet(MESSAGES_SHEET);
     sheet.appendRow(MESSAGE_HEADERS);
-    sheet.getRange('E:E').setNumberFormat('@'); // plain text, never read as a formula
+    try { jtTrySetTextFormat_(sheet, 'E', 'Messages'); } catch (ignore) {}
     sheet.setFrozenRows(1);
   }
   return sheet;
@@ -132,7 +132,9 @@ function getRosterSheet_() {
   var sheet = ss.getSheetByName(ROSTER_SHEET);
   if (!sheet) {
     sheet = ss.insertSheet(ROSTER_SHEET);
-    sheet.getRange('A:E').setNumberFormat('@'); // plain text: keeps "07" and sizes like "10" as typed
+    ['A', 'B', 'C', 'D', 'E'].forEach(function (column) {
+      try { jtTrySetTextFormat_(sheet, column, 'Roster'); } catch (ignore) {}
+    });
     sheet.appendRow(ROSTER_HEADERS);
     sheet.setFrozenRows(1);
   }
@@ -178,8 +180,10 @@ function getChatsSheet_() {
   var sheet = ss.getSheetByName(CHATS_SHEET);
   if (!sheet) {
     sheet = ss.insertSheet(CHATS_SHEET);
-    sheet.getRange('A:A').setNumberFormat('@');
-    sheet.getRange('C:E').setNumberFormat('@');
+    try { jtTrySetTextFormat_(sheet, 'A', 'Chats'); } catch (ignore) {}
+    ['C', 'D', 'E'].forEach(function (column) {
+      try { jtTrySetTextFormat_(sheet, column, 'Chats'); } catch (ignore) {}
+    });
     sheet.appendRow(CHAT_HEADERS);
     sheet.setFrozenRows(1);
     try { sheet.hideColumns(5); } catch (ignore) {}
@@ -730,22 +734,18 @@ function jtTrySetTextFormat_(sheet, columnLetter, sheetName) {
 }
 
 function jtFormatRepairedSheet_(sheet, sheetName) {
-  if (sheetName === 'Messages') {
-    ['A', 'B', 'E'].forEach(function (column) {
-      jtTrySetTextFormat_(sheet, column, sheetName);
-    });
-  } else if (sheetName === 'Chats') {
-    ['A', 'C', 'D', 'E'].forEach(function (column) {
-      jtTrySetTextFormat_(sheet, column, sheetName);
-    });
+  // Do not set number formats during migration. Google Sheets typed table
+  // columns reject setNumberFormat(), and formatting is not required for the
+  // data migration itself. Existing values are preserved as written.
+  if (sheetName === 'Chats') {
     try { sheet.hideColumns(5); } catch (ignore) {}
-  } else if (sheetName === 'Roster') {
-    ['A', 'B', 'C', 'D', 'E'].forEach(function (column) {
-      jtTrySetTextFormat_(sheet, column, sheetName);
-    });
   }
 
-  sheet.setFrozenRows(1);
+  try { sheet.setFrozenRows(1); }
+  catch (err) {
+    Logger.log('Could not freeze header row for ' + sheetName + ': ' +
+      (err && err.message ? err.message : err));
+  }
 }
 
 /**
