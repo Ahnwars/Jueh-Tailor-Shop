@@ -713,16 +713,36 @@ function jtBackupSheet_(ss, sheetName) {
   return backupName;
 }
 
+/**
+ * Applies optional display formatting without breaking Google Sheets tables.
+ * Typed table columns may reject setNumberFormat(); those columns already
+ * enforce their own types, so log the warning and continue the repair.
+ */
+function jtTrySetTextFormat_(sheet, columnLetter, sheetName) {
+  try {
+    sheet.getRange(columnLetter + ':' + columnLetter).setNumberFormat('@');
+  } catch (err) {
+    Logger.log(
+      'Skipped text formatting for ' + sheetName + ' column ' + columnLetter +
+      ' because the column may be typed: ' + (err && err.message ? err.message : err)
+    );
+  }
+}
+
 function jtFormatRepairedSheet_(sheet, sheetName) {
   if (sheetName === 'Messages') {
-    sheet.getRange('A:B').setNumberFormat('@');
-    sheet.getRange('E:E').setNumberFormat('@');
+    ['A', 'B', 'E'].forEach(function (column) {
+      jtTrySetTextFormat_(sheet, column, sheetName);
+    });
   } else if (sheetName === 'Chats') {
-    sheet.getRange('A:A').setNumberFormat('@');
-    sheet.getRange('C:E').setNumberFormat('@');
+    ['A', 'C', 'D', 'E'].forEach(function (column) {
+      jtTrySetTextFormat_(sheet, column, sheetName);
+    });
     try { sheet.hideColumns(5); } catch (ignore) {}
   } else if (sheetName === 'Roster') {
-    sheet.getRange('A:E').setNumberFormat('@');
+    ['A', 'B', 'C', 'D', 'E'].forEach(function (column) {
+      jtTrySetTextFormat_(sheet, column, sheetName);
+    });
   }
 
   sheet.setFrozenRows(1);
