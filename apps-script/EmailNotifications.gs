@@ -20,12 +20,10 @@ var EMAIL_QUEUE_STALE_MS = 20 * 60 * 1000;
 var EMAIL_QUEUE_BATCH_SIZE = 3;
 
 function emailTrySetTextFormat_(sheet, rangeA1, label) {
-  try {
-    sheet.getRange(rangeA1).setNumberFormat('@');
-  } catch (err) {
-    Logger.log('Skipped optional text formatting for EmailQueue ' + label + ': ' +
-      (err && err.message ? err.message : err));
-  }
+  // Intentionally disabled: EmailQueue may use typed table columns.
+  // Number formatting is optional and not required for queue processing.
+  Logger.log('Skipped optional text formatting for EmailQueue ' + label + '.');
+  return false;
 }
 
 // Public customer contact details already displayed on the Jueh Tailoring website.
