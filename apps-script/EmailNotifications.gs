@@ -19,6 +19,15 @@ var EMAIL_QUEUE_MAX_ATTEMPTS = 4;
 var EMAIL_QUEUE_STALE_MS = 20 * 60 * 1000;
 var EMAIL_QUEUE_BATCH_SIZE = 3;
 
+function emailTrySetTextFormat_(sheet, rangeA1, label) {
+  try {
+    sheet.getRange(rangeA1).setNumberFormat('@');
+  } catch (err) {
+    Logger.log('Skipped optional text formatting for EmailQueue ' + label + ': ' +
+      (err && err.message ? err.message : err));
+  }
+}
+
 // Public customer contact details already displayed on the Jueh Tailoring website.
 var JT_PUBLIC_SITE_URL_ = 'https://ahnwars.github.io/Jueh-Tailor-Shop/';
 var JT_TRACK_ORDER_URL_ = JT_PUBLIC_SITE_URL_ + 'lookup.html';
@@ -65,8 +74,8 @@ function getEmailQueueSheet_() {
     sheet = ss.insertSheet(EMAIL_QUEUE_SHEET);
     sheet.appendRow(EMAIL_QUEUE_HEADERS);
     sheet.setFrozenRows(1);
-    sheet.getRange('A:B').setNumberFormat('@');
-    sheet.getRange('D:F').setNumberFormat('@');
+    emailTrySetTextFormat_(sheet, 'A:B', 'A:B');
+    emailTrySetTextFormat_(sheet, 'D:F', 'D:F');
     try { sheet.hideSheet(); } catch (ignore) {}
     return sheet;
   }
