@@ -72,6 +72,8 @@ document.addEventListener('DOMContentLoaded', function () {
         var status = res.order['Status'] || 'New';
         var badgeClass = status === 'Ongoing' ? 'ongoing' : status === 'Done' ? 'done' : '';
         badgeWrap.innerHTML = '<span class="badge ' + badgeClass + '">' + escapeHtml(status) + '</span>';
+        var statusExplainer = document.getElementById('status-explainer');
+        if (statusExplainer) statusExplainer.textContent = statusDescription(status);
         if (res.order['Owner Note']) {
           noteBox.classList.remove('hidden');
           noteText.textContent = res.order['Owner Note'];
@@ -116,6 +118,13 @@ document.addEventListener('DOMContentLoaded', function () {
 
   /* ── helpers ── */
 
+  function statusDescription(status) {
+    if (status === 'New') return 'Your request has been received and is awaiting review or confirmation by the shop.';
+    if (status === 'Ongoing') return 'Your order has been accepted and is being worked on.';
+    if (status === 'Done') return 'The shop has marked this order complete. Contact the shop to arrange the agreed handover.';
+    return 'The shop has not provided a status description for this order yet.';
+  }
+
   function detailRow(label, value) {
     return '<div><dt class="label">' + escapeHtml(label) + '</dt>' +
            '<dd>' + escapeHtml(value || '—') + '</dd></div>';
@@ -158,6 +167,8 @@ document.addEventListener('DOMContentLoaded', function () {
         var status = order['Status'] || 'New';
         var badgeClass = status === 'Ongoing' ? 'ongoing' : status === 'Done' ? 'done' : '';
         badgeWrap.innerHTML = '<span class="badge ' + badgeClass + '">' + escapeHtml(status) + '</span>';
+        var statusExplainer = document.getElementById('status-explainer');
+        if (statusExplainer) statusExplainer.textContent = statusDescription(status);
 
         detailGrid.innerHTML =
           detailRow('Item',       order['Item Type']) +
