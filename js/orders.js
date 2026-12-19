@@ -131,7 +131,7 @@ OrderBoard.prototype.renderCard = function (order, index) {
   const fileHtml = order['Design File']
     ? '<div class="order-file">' +
         '<button type="button" class="design-preview" data-act="view-design" data-order-id="' + escapeHtml(orderId) + '" aria-label="View design">Loading…</button>' +
-        '<button type="button" class="file-link" data-act="view-design">🔍 View full design</button>' +
+        '<button type="button" class="file-link" data-act="view-design"> View full design</button>' +
       '</div>'
     : '';
 
@@ -140,14 +140,14 @@ OrderBoard.prototype.renderCard = function (order, index) {
   const rosterHtml =
     '<div class="roster-box' + (rosterCount ? '' : ' hidden') + '">' +
       '<button type="button" class="chat-toggle roster-toggle" data-act="toggle-roster" aria-expanded="false">' +
-        '👕 Team roster <span class="roster-badge">' + (rosterCount ? rosterCount + ' players' : '') + '</span>' +
+        ' Team roster <span class="roster-badge">' + (rosterCount ? rosterCount + ' players' : '') + '</span>' +
       '</button>' +
       '<div class="roster-panel hidden"></div>' +
     '</div>';
   const chatHtml =
     '<div class="chat">' +
       '<button type="button" class="chat-toggle" data-act="toggle-chat" aria-expanded="false">' +
-        '💬 Messages <span class="chat-badge' + (unread ? '' : ' hidden') + '">' + unread + ' new</span>' +
+        ' Messages <span class="chat-badge' + (unread ? '' : ' hidden') + '">' + unread + ' new</span>' +
       '</button>' +
       '<div class="chat-panel hidden">' +
         '<div class="chat-thread" aria-live="polite"></div>' +
@@ -178,7 +178,7 @@ OrderBoard.prototype.renderCard = function (order, index) {
       '<div class="order-head">' +
         '<span class="order-id">' + escapeHtml(orderId) + '</span>' +
         '<span class="badge ' + badgeClass + '">' + escapeHtml(status) + '</span>' +
-        '<span class="unread-pill' + (unread ? '' : ' hidden') + '">💬 ' + unread + ' new</span>' +
+        '<span class="unread-pill' + (unread ? '' : ' hidden') + '"> ' + unread + ' new</span>' +
         '<span class="order-time">' + formatDate(order['Timestamp']) + '</span>' +
       '</div>' +
       '<div class="order-info">' +
@@ -361,7 +361,7 @@ OrderBoard.prototype.updateCount = function () {
   const total = this.filteredOrders.length;
   const unreadTotal = Object.keys(this.unread).reduce(function (sum, id) { return sum + this.unread[id]; }.bind(this), 0);
   this.countEl.textContent = total + ' order' + (total !== 1 ? 's' : '') +
-    (unreadTotal ? ' · 💬 ' + unreadTotal + ' unread' : '');
+    (unreadTotal ? ' ·  ' + unreadTotal + ' unread' : '');
   jtSetUnread('orders', unreadTotal);
 };
 
@@ -372,7 +372,7 @@ OrderBoard.prototype.updateBadges = function () {
     const badge = card.querySelector('.chat-badge');
     const pill = card.querySelector('.unread-pill');
     if (badge) { badge.textContent = n + ' new'; badge.classList.toggle('hidden', !n); }
-    if (pill) { pill.textContent = '💬 ' + n + ' new'; pill.classList.toggle('hidden', !n); }
+    if (pill) { pill.textContent = ' ' + n + ' new'; pill.classList.toggle('hidden', !n); }
     card.classList.toggle('has-unread', n > 0);
 
     const players = self.rosterCounts[card.dataset.orderId] || 0;
@@ -543,7 +543,7 @@ OrderBoard.prototype.loadThumbs = function () {
         el.textContent = '';
         el.appendChild(img);
       } else {
-        el.textContent = '📎 Open';
+        el.textContent = 'Open file';
       }
     }).then(next, next);
   }
@@ -565,7 +565,7 @@ function getLightbox() {
   box.id = 'lightbox';
   box.className = 'lightbox hidden';
   box.innerHTML = '<div class="lightbox-inner">' +
-    '<button type="button" class="lightbox-close" aria-label="Close">✕</button>' +
+    '<button type="button" class="lightbox-close" aria-label="Close">Close</button>' +
     '<div class="lightbox-body"></div></div>';
   document.body.appendChild(box);
   box.addEventListener('click', function (event) {
@@ -599,7 +599,7 @@ OrderBoard.prototype.openDesign = function (orderId) {
     const link = document.createElement('a');
     link.className = 'btn btn-outline';
     link.href = url;
-    link.textContent = res.mimeType.indexOf('image/') === 0 ? '⬇ Download' : '📄 Open PDF';
+    link.textContent = res.mimeType.indexOf('image/') === 0 ? 'Download image' : 'Open PDF';
     if (res.mimeType.indexOf('image/') === 0) link.download = res.name || 'design';
     else link.target = '_blank';
     link.rel = 'noopener';
@@ -622,7 +622,7 @@ function renderRosterTable(players) {
       '</strong> · ' + escapeHtml(sizeSummary(counts, ' · ')) + '</div>' +
     '<div class="table-wrap"><table class="roster-table"><thead><tr>' +
       '<th>#</th><th>Name</th><th>No.</th><th>Size</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
-    '<button type="button" class="btn btn-outline btn-small" data-act="roster-csv">⬇ Download CSV</button>';
+    '<button type="button" class="btn btn-outline btn-small" data-act="roster-csv">Download image CSV</button>';
 }
 
 OrderBoard.prototype.toggleRoster = function (card) {
