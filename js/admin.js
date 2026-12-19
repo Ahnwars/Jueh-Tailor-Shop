@@ -264,4 +264,5 @@ document.addEventListener('DOMContentLoaded', function () {
 
   // Require a fresh passcode after every page load. Do not persist the secret in browser storage.
   sessionStorage.removeItem('adminGatePasscode');
-  sessionStorage.removeItem('adminGateRole');});
+  sessionStorage.removeItem('adminGateRole');
+});
