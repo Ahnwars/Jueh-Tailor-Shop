@@ -887,3 +887,12 @@ main { padding: clamp(28px, 5vw, 58px) 0 84px; }
   .toolbar input { flex-basis: 100%; }
   .page-title { font-size: 22px; }
 }
+
+
+/* Customer-facing explanation beneath the order status badge. */
+.status-explainer {
+  margin: 10px 0 18px;
+  color: var(--muted, #777);
+  font-size: 13px;
+  line-height: 1.65;
+}
