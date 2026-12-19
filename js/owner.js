@@ -112,18 +112,6 @@ document.addEventListener('DOMContentLoaded', function () {
     }
   });
 
-  // Stay logged in across refreshes within the same tab session.
-  const stored = sessionStorage.getItem('ownerPasscode');
-  if (stored) {
-    savedPasscode = stored;
-    loginBtn.disabled = true;
-    callApi('getOrders', { passcode: stored })
-      .then(function (res) {
-        loginBtn.disabled = false;
-        if (res.status === 'ok') showDashboard(res.orders || []);
-      })
-      .catch(function () {
-        loginBtn.disabled = false;
-      });
-  }
+  // Require a fresh passcode after every page load.
+  sessionStorage.removeItem('ownerPasscode');
 });
