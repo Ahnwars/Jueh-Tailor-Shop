@@ -295,7 +295,7 @@ function notifyCustomerOfReply_(contact, name, orderId, messageId) {
       contact,
       'New message from Jueh Tailoring',
       'Hi ' + String(name || 'Customer') + ',\n\n' + text +
-        '\n\n— Jueh Tailoring, Manolo Fortich, Bukidnon',
+        customerEmailFooter_(String(orderId).indexOf(CHAT_PREFIX) === 0 ? '' : orderId),
       'customer-reply:' + String(messageId || Utilities.getUuid())
     );
     if (result.queued) messagingCachePut_(cache, throttleKey, '1', 600);
