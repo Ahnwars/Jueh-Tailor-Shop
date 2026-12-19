@@ -264,7 +264,7 @@ OrderBoard.prototype.saveOrder = function (button) {
         badge.textContent = newStatus;
       }
 
-      button.textContent = '✓ Saved';
+      button.textContent = 'Saved';
       button.classList.add('saved');
 
       // The backend reports whether a customer email was queued for each
