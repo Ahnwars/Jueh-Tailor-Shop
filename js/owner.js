@@ -77,7 +77,6 @@ document.addEventListener('DOMContentLoaded', function () {
         }
 
         savedPasscode = passcode;
-        sessionStorage.setItem('ownerPasscode', passcode);
         showDashboard(res.orders || []);
       })
       .catch(function () {
