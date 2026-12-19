@@ -806,3 +806,133 @@
   #order-form { grid-column: 1; }
   .closed-banner { grid-column: 1; }
 }
+
+/* Jueh Tailoring Kisolon identity: charcoal, ivory and restrained gold. */
+.home-page .announcement-bar {
+  background: #090A0D;
+  color: #D8D4C9;
+  border-bottom: 1px solid rgba(199,166,74,.3);
+}
+.home-page .site-header {
+  background: rgba(17,18,22,.97);
+  border-bottom: 1px solid #343238;
+}
+.home-page .site-header.scrolled { background: rgba(12,13,16,.98); }
+.home-page .brand-wordmark {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #F4F1E9;
+  letter-spacing: .04em;
+}
+.home-page .brand-wordmark-dot { color: #C7A64A; }
+.home-page .brand-seal {
+  display: inline-grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 1px solid #C7A64A;
+  border-radius: 50%;
+  color: #C7A64A;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 400;
+  letter-spacing: 0;
+  outline: 1px solid rgba(199,166,74,.45);
+  outline-offset: 3px;
+}
+.home-page .brand-place { color: #B7B2A7; }
+.home-page .hero { background: #111216; }
+.home-page .hero-copy { background: #111216; color: #F1F0EC; }
+.home-page .hero-copy h1 em,
+.home-page .section-title em { color: #C7A64A; }
+.home-page .hero-description,
+.home-page .section-intro { color: #B2B0A9; }
+.home-page .hero-footnote { border-color: #37383D; color: #A6A49D; }
+.home-page .hero-footnote span:first-child { color: #C7A64A; }
+.home-page .hero-image-index { color: #F2EBD8; }
+.home-page .hero-photo-shade {
+  background: linear-gradient(180deg, rgba(4,5,8,.12) 20%, rgba(4,5,8,.68) 100%);
+}
+.home-page .eyebrow { color: #C7A64A; }
+.home-page .brand-marquee {
+  background: #C7A64A;
+  color: #111216;
+}
+.home-page .marquee-track { color: #111216; }
+.home-page .process-section { background: #191A1F; }
+.home-page .process-list,
+.home-page .process-item { border-color: #393A3F; }
+.home-page .process-number,
+.home-page .process-arrow { color: #C7A64A; }
+.home-page .process-item p { color: #B2B0A9; }
+.home-page .collection-section { background: #111216; }
+.home-page .collection-card { background-color: #222329; }
+.home-page .collection-card-type {
+  background: #1B1C21;
+  color: #F1F0EC;
+  border: 1px solid #3C3A32;
+}
+.home-page .type-card-top,
+.home-page .type-card-link { color: #C7A64A; }
+.home-page .type-card-copy { color: #B2B0A9; }
+.home-page .type-card-link { border-color: #393A3F; }
+.home-page .atelier-section { background: #111216; }
+.home-page .atelier-copy > p:not(.eyebrow) { color: #B2B0A9; }
+.home-page .atelier-location { border-color: #393A3F; color: #B2B0A9; }
+.home-page .order-section { background: #191A1F; }
+.home-page #order-form {
+  background: #111216;
+  border-color: #3B3A35;
+}
+.home-page .form-note { background: #1B1C21; color: #B8B5AC; border-color: #C7A64A; }
+.home-page .form-note a,
+.home-page .faq-answer a { color: #D7B95F; }
+.home-page .field input,
+.home-page .field select,
+.home-page .field textarea,
+.home-page .roster-row input,
+.home-page .roster-row select {
+  background: #202127;
+  border-color: #414148;
+  color: #F1F0EC;
+}
+.home-page .field input::placeholder,
+.home-page .field textarea::placeholder { color: #898A8D; }
+.home-page .file-drop { background: #202127; border-color: #5A5545; }
+.home-page .file-drop:hover,
+.home-page .file-drop.dragover { background: #29261E; border-color: #C7A64A; }
+.home-page .file-drop-text { color: #F1F0EC; }
+.home-page .file-drop-ui small { color: #A6A49D; }
+.home-page .file-remove { color: #D7B95F; }
+.home-page .closed-banner { background: #6F2927; }
+.home-page #faq { background: #111216; }
+.home-page .faq-list,
+.home-page .faq-item { border-color: #393A3F; }
+.home-page .faq-question { color: #F1F0EC; }
+.home-page .faq-question::after { color: #C7A64A; }
+.home-page .faq-answer { color: #B2B0A9; }
+.home-page .site-footer { background: #090A0D; }
+.home-page .footer-wordmark { color: #F1F0EC; }
+.home-page .footer-wordmark span { color: #C7A64A; }
+.home-page .footer-col h4 { color: #C7A64A; }
+.home-page .footer-top { border-color: #38383B; }
+.home-page .footer-bottom { color: #A6A49D; }
+.home-page .btn-primary {
+  background: #C7A64A;
+  color: #111216;
+  border-color: #C7A64A;
+}
+.home-page .btn-primary:hover:not(:disabled) {
+  background: #D9BB68;
+  border-color: #D9BB68;
+}
+.home-page .text-link,
+.home-page .track-link { color: #E2C56F; }
+.home-page .btn-outline { border-color: #6B6249; color: #E8D9AE; }
+.home-page .btn-outline:hover { background: #29261E; border-color: #C7A64A; }
+.home-page :focus-visible { outline-color: #D9BB68; }
+@media (max-width: 520px) {
+  .home-page .brand-seal { width: 29px; height: 29px; font-size: 19px; }
+}
+
