@@ -20,6 +20,8 @@ document.addEventListener('DOMContentLoaded', function () {
   let apiPasscode = ''; // passcode sent with getOrders / updateOrder
   let siteOpen = true;
   let toggling = false;
+  let inactivityTimer = null;
+  const INACTIVITY_LIMIT_MS = 15 * 60 * 1000;
 
   const board = new OrderBoard({
     listEl: document.getElementById('order-list'),
@@ -136,6 +138,34 @@ document.addEventListener('DOMContentLoaded', function () {
       });
   }
 
+  function clearInactivityTimer() {
+    if (inactivityTimer) window.clearTimeout(inactivityTimer);
+    inactivityTimer = null;
+  }
+
+  function resetInactivityTimer() {
+    clearInactivityTimer();
+    if (!apiPasscode) return;
+    inactivityTimer = window.setTimeout(function () {
+      logout('You were logged out after 15 minutes of inactivity. Sign in again to protect customer information.');
+    }, INACTIVITY_LIMIT_MS);
+  }
+
+  function logout(message) {
+    clearInactivityTimer();
+    sessionStorage.removeItem('adminGatePasscode');
+    sessionStorage.removeItem('adminGateRole');
+    isAdmin = false;
+    apiPasscode = '';
+    dashboard.classList.add('hidden');
+    gate.classList.remove('hidden');
+    logoutBtn.classList.add('hidden');
+    siteControl.classList.add('hidden');
+    document.getElementById('owner-passcode').value = '';
+    document.getElementById('admin-passcode').value = '';
+    gateError.textContent = message || '';
+  }
+
   function enterDashboard(orders) {
     gate.classList.add('hidden');
     dashboard.classList.remove('hidden');
@@ -147,6 +177,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     board.setOrders(orders);
+    resetInactivityTimer();
   }
 
   /* ---------- Site open/closed toggle ---------- */
@@ -215,17 +246,13 @@ document.addEventListener('DOMContentLoaded', function () {
   /* ---------- Logout + session restore ---------- */
 
   function setupLogout() {
-    logoutBtn.addEventListener('click', function () {
-      sessionStorage.removeItem('adminGatePasscode');
-      sessionStorage.removeItem('adminGateRole');
-      isAdmin = false;
-      apiPasscode = '';
-      dashboard.classList.add('hidden');
-      gate.classList.remove('hidden');
-      logoutBtn.classList.add('hidden');
-      document.getElementById('owner-passcode').value = '';
-      document.getElementById('admin-passcode').value = '';
-      gateError.textContent = '';
+    logoutBtn.addEventListener('click', function () { logout('You have been logged out.'); });
+    ['pointerdown', 'keydown', 'touchstart', 'scroll'].forEach(function (eventName) {
+      document.addEventListener(eventName, resetInactivityTimer, { passive: true });
+    });
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) clearInactivityTimer();
+      else resetInactivityTimer();
     });
   }
 
