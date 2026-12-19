@@ -896,3 +896,69 @@ main { padding: clamp(28px, 5vw, 58px) 0 84px; }
   font-size: 13px;
   line-height: 1.65;
 }
+
+
+/* Payment records — owner/admin */
+.payment-editor {
+  margin-top: 18px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  background: var(--field, #f7f6f1);
+}
+.payment-editor h3, .customer-payment h3 {
+  margin: 0 0 12px;
+  font: 400 20px var(--font-head);
+}
+.payment-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin-bottom: 14px;
+  font-size: 13px;
+}
+.payment-summary strong { font-weight: 700; }
+.payment-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.payment-fields label {
+  display: grid;
+  gap: 5px;
+  font: 11px var(--font-mono);
+  color: var(--muted);
+}
+.payment-fields input, .payment-fields select {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background: var(--surface);
+  color: var(--text);
+  font: 13px var(--font-body);
+}
+.payment-save { width: 100%; }
+.payment-feedback, .payment-history {
+  margin-top: 10px;
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.payment-history ul { margin: 6px 0 0; padding-left: 18px; }
+.customer-payment {
+  margin: 18px 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  background: var(--field, #f7f6f1);
+}
+.customer-payment p {
+  margin: 6px 0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.customer-payment .payment-instructions { color: var(--muted); }
+@media (max-width: 560px) {
+  .payment-fields { grid-template-columns: 1fr; }
+}
