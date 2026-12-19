@@ -1,3 +1,7 @@
+function formatPaymentMoney(value) {
+  return '₱' + (Number(value) || 0).toLocaleString('en-PH', {minimumFractionDigits:2, maximumFractionDigits:2});
+}
+
 /*
  * lookup.js
  * Behaviour for lookup.html — order status check + Order ID recovery.
@@ -175,6 +179,20 @@ document.addEventListener('DOMContentLoaded', function () {
           detailRow('Quantity',   String(order['Quantity'] || '—')) +
           detailRow('Ordered on', formatDate(order['Timestamp'])) +
           detailRow('Needed by',  formatDay(order['Needed By']));
+        var paymentSummary = document.getElementById('payment-summary-text');
+        if (paymentSummary) {
+          var agreedTotal = Number(order['Agreed Total']) || 0;
+          var amountPaid = Number(order['Amount Paid']) || 0;
+          var balance = Math.max(0, agreedTotal - amountPaid);
+          if (agreedTotal > 0) {
+            paymentSummary.textContent = 'Agreed total: ' + formatPaymentMoney(agreedTotal) +
+              ' · Paid: ' + formatPaymentMoney(amountPaid) +
+              ' · Balance: ' + formatPaymentMoney(balance) +
+              ' · Payment status: ' + (order['Payment Status'] || 'Unpaid');
+          } else {
+            paymentSummary.textContent = 'The shop has not entered a confirmed quotation yet. No payment is due through this website.';
+          }
+        }
 
         if (order['Owner Note']) {
           noteBox.classList.remove('hidden');
