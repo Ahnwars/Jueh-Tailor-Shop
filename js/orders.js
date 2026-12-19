@@ -45,6 +45,7 @@ function OrderBoard(options) {
     else if (btn.dataset.act === 'send-chat') self.sendChat(card);
     else if (btn.dataset.act === 'toggle-roster') self.toggleRoster(card);
     else if (btn.dataset.act === 'roster-csv') self.downloadRosterCsv(card);
+    else if (btn.dataset.act === 'record-payment') self.recordPayment(card);
   });
   this.listEl.addEventListener('keydown', function (event) {
     if (event.key === 'Enter' && !event.shiftKey && event.target.classList.contains('chat-input')) {
@@ -57,6 +58,12 @@ function OrderBoard(options) {
 function orderKey(order) {
   return order['OrderID'] || order['Order ID'] || '';
 }
+
+function formatMoney(value) {
+  var amount = Number(value) || 0;
+  return '₱' + amount.toLocaleString('en-PH', {minimumFractionDigits:2, maximumFractionDigits:2});
+}
+
 
 OrderBoard.prototype.setOrders = function (orders) {
   this.allOrders = orders || [];
@@ -192,6 +199,24 @@ OrderBoard.prototype.renderCard = function (order, index) {
       fileHtml +
       rosterHtml +
       chatHtml +
+      '<section class="payment-editor" aria-label="Payment tracking">' +
+        '<h3>Payment tracking</h3>' +
+        '<div class="payment-summary">' +
+          '<span>Total: ' + escapeHtml(formatMoney(order['Agreed Total'])) + '</span>' +
+          '<span>Paid: ' + escapeHtml(formatMoney(order['Amount Paid'])) + '</span>' +
+          '<span>Balance: ' + escapeHtml(formatMoney(Math.max(0, (Number(order['Agreed Total']) || 0) - (Number(order['Amount Paid']) || 0)))) + '</span>' +
+          '<strong>' + escapeHtml(order['Payment Status'] || 'Unpaid') + '</strong>' +
+        '</div>' +
+        '<div class="payment-fields">' +
+          '<label>Agreed total (PHP)<input class="payment-total" type="number" min="0.01" max="10000000" step="0.01" value="' + (Number(order['Agreed Total']) || '') + '" placeholder="e.g. 2500"></label>' +
+          '<label>Payment received (PHP)<input class="payment-amount" type="number" min="0.01" max="10000000" step="0.01" placeholder="Amount received"></label>' +
+          '<label>Method<select class="payment-method"><option value="GCash">GCash</option><option value="Cash">Cash</option></select></label>' +
+          '<label>Reference / receipt note<input class="payment-reference" type="text" maxlength="120" placeholder="GCash reference (optional)"></label>' +
+        '</div>' +
+        '<button type="button" class="btn-save payment-save" data-act="record-payment">Record verified payment</button>' +
+        '<div class="payment-history">Payment history loads after recording a payment.</div>' +
+        '<div class="payment-feedback" aria-live="polite"></div>' +
+      '</section>' +
       '<div class="order-edit">' +
         '<div class="field">' +
           '<label for="order-status-' + index + '">Status</label>' +
@@ -288,6 +313,76 @@ OrderBoard.prototype.saveOrder = function (button) {
       button.textContent = 'Save';
       alert('The server response was not received. Refresh the order to verify whether the change was saved before trying again.');
     });
+};
+
+OrderBoard.prototype.recordPayment = function (card) {
+  var self = this;
+  var orderId = card.dataset.orderId;
+  var order = this.allOrders.find(function (item) { return orderKey(item) === orderId; });
+  var totalInput = card.querySelector('.payment-total');
+  var amountInput = card.querySelector('.payment-amount');
+  var methodInput = card.querySelector('.payment-method');
+  var referenceInput = card.querySelector('.payment-reference');
+  var button = card.querySelector('.payment-save');
+  var feedback = card.querySelector('.payment-feedback');
+  var total = Number(totalInput.value);
+  var amount = Number(amountInput.value);
+  if (!totalInput.value || !Number.isFinite(total) || total <= 0) { feedback.textContent = 'Enter the agreed total price first.'; totalInput.focus(); return; }
+  if (!amountInput.value || !Number.isFinite(amount) || amount <= 0) { feedback.textContent = 'Enter the payment amount received.'; amountInput.focus(); return; }
+  if (button.disabled) return;
+  button.disabled = true;
+  button.textContent = 'Recording…';
+  feedback.textContent = '';
+  callApi('recordPayment', {
+    passcode: this.getPasscode(),
+    orderId: orderId,
+    total: String(total),
+    amount: String(amount),
+    method: methodInput.value,
+    reference: referenceInput.value.trim()
+  }).then(function (res) {
+    button.disabled = false;
+    button.textContent = 'Record verified payment';
+    if (!res || res.status !== 'ok') {
+      feedback.textContent = (res && res.message) || 'Payment was not recorded.';
+      return;
+    }
+    if (order) {
+      order['Agreed Total'] = res.total;
+      order['Amount Paid'] = res.paid;
+      order['Payment Status'] = res.paymentStatus;
+      order['Payment Method'] = methodInput.value;
+    }
+    card.querySelector('.payment-summary').innerHTML =
+      '<span>Total: ' + escapeHtml(formatMoney(res.total)) + '</span>' +
+      '<span>Paid: ' + escapeHtml(formatMoney(res.paid)) + '</span>' +
+      '<span>Balance: ' + escapeHtml(formatMoney(res.balance)) + '</span>' +
+      '<strong>' + escapeHtml(res.paymentStatus) + '</strong>';
+    amountInput.value = '';
+    referenceInput.value = '';
+    feedback.textContent = 'Payment recorded. Verify the entry in the PaymentHistory sheet.';
+    self.loadPaymentHistory(card);
+  }).catch(function () {
+    button.disabled = false;
+    button.textContent = 'Record verified payment';
+    feedback.textContent = 'The response was not received. Check PaymentHistory before retrying to avoid duplicate entries.';
+  });
+};
+
+OrderBoard.prototype.loadPaymentHistory = function (card) {
+  var self = this;
+  var target = card.querySelector('.payment-history');
+  if (!target) return;
+  callApi('getPaymentHistory', {passcode:this.getPasscode(), orderId:card.dataset.orderId})
+    .then(function (res) {
+      if (!res || res.status !== 'ok') { target.textContent = 'Could not load payment history.'; return; }
+      if (!res.payments.length) { target.textContent = 'No payments recorded.'; return; }
+      target.innerHTML = '<strong>Recorded payments</strong><ul>' + res.payments.map(function (payment) {
+        return '<li>' + escapeHtml(formatDate(payment.timestamp)) + ' · ' +
+          escapeHtml(formatMoney(payment.amount)) + ' · ' + escapeHtml(payment.method) +
+          (payment.reference ? ' · Ref: ' + escapeHtml(payment.reference) : '') + '</li>';
+      }).join('') + '</ul>';
+    }).catch(function () { target.textContent = 'Could not load payment history.'; });
 };
 
 OrderBoard.prototype.showNotifyTag = function (card, isEmail, hasContact, notification, status) {
