@@ -44,6 +44,7 @@
 ## Release blockers
 - Apps Script changes in this repository must be copied into the bound Apps Script project and redeployed as a new web app version.
 - Daily backup trigger must be installed manually and tested.
-- Current passcode authentication still sends a shared secret with each protected API request and stores it in browser sessionStorage. This is not equivalent to server-managed user sessions or Google-account authentication.
+- Protected API calls still send a shared passcode from page memory. Browser storage persistence has been removed, but this is not equivalent to server-managed user sessions or Google-account authentication.
+- Public order lookup and recovery now have per-input cooldowns. They are not IP-based rate limits and do not stop distributed guessing.
 - No real browser/device end-to-end test has been performed as part of this source update.
 - Business-specific commercial and legal details require owner confirmation; they must not be guessed by the developer.
