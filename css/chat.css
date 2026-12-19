@@ -3,7 +3,7 @@
 .cw {
   position: fixed;
   right: 16px;
-  bottom: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   z-index: 900; /* below the consent popup (1000) */
   font-family: var(--font-body);
 }
