@@ -22,8 +22,11 @@ var MAX_BASE64_LENGTH = 7000000;
 var ORDER_HEADERS = [
   'OrderID', 'Timestamp', 'Name', 'Contact', 'Item Type', 'Quantity',
   'Sizes', 'Design Details', 'Needed By', 'Budget Range', 'Status', 'Owner Note',
-  'Design File', 'Upload Token Hash'
+  'Design File', 'Upload Token Hash', 'Agreed Total', 'Payment Method',
+  'Amount Paid', 'Payment Status'
 ];
+var PAYMENT_SHEET = 'PaymentHistory';
+var PAYMENT_HEADERS = ['Timestamp', 'OrderID', 'Amount', 'Method', 'Reference', 'Recorded By'];
 var ALLOWED_STATUSES = ['New', 'Ongoing', 'Done'];
 var ALLOWED_MIME_TYPES = {
   'image/jpeg': '.jpg',
@@ -43,10 +46,15 @@ function getOrdersSheet_() {
   }
   var lastColumn = Math.max(sheet.getLastColumn(), 1);
   var headers = sheet.getRange(1, 1, 1, lastColumn).getValues()[0];
-  if (headers.indexOf('Upload Token Hash') === -1) {
-    sheet.getRange(1, 14).setValue('Upload Token Hash');
-    sheet.hideColumns(14);
-  }
+  var requiredHeaders = ORDER_HEADERS;
+  requiredHeaders.forEach(function (header) {
+    if (headers.indexOf(header) === -1) {
+      var nextColumn = sheet.getLastColumn() + 1;
+      sheet.getRange(1, nextColumn).setValue(header);
+      headers.push(header);
+    }
+  });
+  sheet.hideColumns(14);
   return sheet;
 }
 
@@ -475,7 +483,10 @@ function handleRequest_(p, method) {
             'Quantity': row[5] || '',
             'Needed By': row[8] || '',
             'Status': row[10] || 'New',
-            'Owner Note': row[11] || ''
+            'Owner Note': row[11] || '',
+            'Agreed Total': Number(row[14]) || 0,
+            'Amount Paid': Number(row[16]) || 0,
+            'Payment Status': String(row[17] || 'Unpaid')
           }
         });
       }
@@ -524,6 +535,79 @@ function handleRequest_(p, method) {
     }
     orders.reverse();
     return jsonOut_({ status: 'ok', orders: orders });
+  }
+
+
+  if (action === 'recordPayment') {
+    if (!isOwnerOrAdmin_(p.passcode)) return errorOut_('Invalid passcode.');
+    var targetId = String(p.orderId || '').trim();
+    var total = Number(p.total);
+    var amount = Number(p.amount);
+    var method = String(p.method || '').trim();
+    var reference = safeText_(p.reference, 120);
+    if (!targetId || targetId.length > 80) return errorOut_('Invalid order ID.');
+    if (!isFinite(total) || total <= 0 || total > 10000000) return errorOut_('Enter a valid agreed total amount.');
+    if (!isFinite(amount) || amount <= 0 || amount > 10000000) return errorOut_('Enter a valid payment amount.');
+    if (['GCash', 'Cash'].indexOf(method) === -1) return errorOut_('Choose GCash or Cash.');
+    var paymentLock = LockService.getScriptLock();
+    var paymentLocked = false;
+    try {
+      paymentLock.waitLock(10000);
+      paymentLocked = true;
+      var orderSheet = getOrdersSheet_();
+      var orderData = orderSheet.getDataRange().getValues();
+      var orderRow = -1;
+      var totalCol = ORDER_HEADERS.indexOf('Agreed Total') + 1;
+      var methodCol = ORDER_HEADERS.indexOf('Payment Method') + 1;
+      var paidCol = ORDER_HEADERS.indexOf('Amount Paid') + 1;
+      var statusCol = ORDER_HEADERS.indexOf('Payment Status') + 1;
+      for (var pi = 1; pi < orderData.length; pi++) {
+        if (String(orderData[pi][0]) === targetId) { orderRow = pi + 1; break; }
+      }
+      if (orderRow < 0) return errorOut_('Order not found.');
+      var previousTotal = Number(orderData[orderRow - 1][totalCol - 1]) || 0;
+      var paidBefore = Number(orderData[orderRow - 1][paidCol - 1]) || 0;
+      var currentTotal = total || previousTotal;
+      if (currentTotal < paidBefore) return errorOut_('The agreed total cannot be lower than the amount already paid.');
+      if (paidBefore + amount > currentTotal + 0.001) return errorOut_('Payment exceeds the remaining balance.');
+      var paymentSheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(PAYMENT_SHEET);
+      if (!paymentSheet) {
+        paymentSheet = SpreadsheetApp.getActiveSpreadsheet().insertSheet(PAYMENT_SHEET);
+        paymentSheet.appendRow(PAYMENT_HEADERS);
+        paymentSheet.setFrozenRows(1);
+      }
+      paymentSheet.appendRow([new Date(), targetId, amount, method, reference, isAdmin_(p.passcode) ? 'Admin' : 'Owner']);
+      var paidAfter = Math.round((paidBefore + amount) * 100) / 100;
+      var balance = Math.max(0, Math.round((currentTotal - paidAfter) * 100) / 100);
+      var paymentStatus = balance <= 0 ? 'Paid' : paidAfter > 0 ? 'Partially paid' : 'Unpaid';
+      orderSheet.getRange(orderRow, totalCol).setValue(currentTotal);
+      orderSheet.getRange(orderRow, methodCol).setValue(method);
+      orderSheet.getRange(orderRow, paidCol).setValue(paidAfter);
+      orderSheet.getRange(orderRow, statusCol).setValue(paymentStatus);
+      SpreadsheetApp.flush();
+      return jsonOut_({status:'ok', total:currentTotal, paid:paidAfter, balance:balance, paymentStatus:paymentStatus});
+    } catch (paymentErr) {
+      Logger.log('Payment record error for ' + targetId + ': ' + paymentErr.message);
+      return errorOut_('Payment could not be recorded. Check the payment history before trying again.');
+    } finally {
+      if (paymentLocked) { try { paymentLock.releaseLock(); } catch (ignorePaymentLock) {} }
+    }
+  }
+
+  if (action === 'getPaymentHistory') {
+    if (!isOwnerOrAdmin_(p.passcode)) return errorOut_('Invalid passcode.');
+    var historyId = String(p.orderId || '').trim();
+    var historySheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(PAYMENT_SHEET);
+    var history = [];
+    if (historySheet && historySheet.getLastRow() > 1) {
+      var historyRows = historySheet.getDataRange().getValues();
+      for (var hi = 1; hi < historyRows.length; hi++) {
+        if (String(historyRows[hi][1]) === historyId) {
+          history.push({timestamp: historyRows[hi][0] instanceof Date ? historyRows[hi][0].toISOString() : String(historyRows[hi][0]), amount:Number(historyRows[hi][2]) || 0, method:String(historyRows[hi][3] || ''), reference:String(historyRows[hi][4] || '')});
+        }
+      }
+    }
+    return jsonOut_({status:'ok', payments:history});
   }
 
   if (action === 'updateOrder') {
