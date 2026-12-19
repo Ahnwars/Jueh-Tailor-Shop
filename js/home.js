@@ -116,12 +116,12 @@ function setupTheme() {
   const saved = localStorage.getItem('jt_theme');
   if (saved) {
     root.dataset.theme = saved;
-    toggleBtn.textContent = saved === 'dark' ? '☀' : '🌙';
+    toggleBtn.textContent = saved === 'dark' ? 'Light mode' : 'Dark mode';
   }
   toggleBtn.addEventListener('click', function () {
     const goingDark = root.dataset.theme !== 'dark';
     root.dataset.theme = goingDark ? 'dark' : 'light';
-    toggleBtn.textContent = goingDark ? '☀' : '🌙';
+    toggleBtn.textContent = goingDark ? 'Light mode' : 'Dark mode';
     localStorage.setItem('jt_theme', root.dataset.theme);
   });
 }
@@ -398,7 +398,7 @@ function setupRoster() {
       '<input type="text" class="r-name" maxlength="40" placeholder="Name" autocomplete="off" aria-label="Name on jersey">' +
       '<input type="text" class="r-num" maxlength="3" inputmode="numeric" placeholder="No." autocomplete="off" aria-label="Jersey number">' +
       '<select class="r-size" aria-label="Size">' + sizeOptions() + '</select>' +
-      '<button type="button" class="r-remove" aria-label="Remove player">✕</button>';
+      '<button type="button" class="r-remove" aria-label="Remove player">Remove</button>';
     rowsEl.appendChild(row);
     if (focus) row.querySelector('.r-name').focus();
   }
@@ -437,7 +437,7 @@ function setupRoster() {
 
     summaryEl.innerHTML = '<strong>' + rows.length + ' player' + (rows.length !== 1 ? 's' : '') + '</strong>' +
       (summaryText() ? ' · ' + escapeHtml(summaryText()) : '') +
-      (dupes.length ? ' <span class="warn">⚠ Number ' + dupes.map(escapeHtml).join(', ') + ' is used more than once.</span>' : '');
+      (dupes.length ? ' <span class="warn">Note: number ' + dupes.map(escapeHtml).join(', ') + ' is used more than once.</span>' : '');
   }
 
   rowsEl.addEventListener('input', refresh);
@@ -700,7 +700,7 @@ function setupOrderForm() {
         const chosenFile = fileInput && fileInput.files && fileInput.files[0];
 
         message.className = 'form-message uploading show';
-        message.textContent = '✅ Order received! Saving your details…';
+        message.textContent = 'Order received. Saving your details…';
 
         // 1) team roster (needs the one-time upload token), 2) design file,
         // 3) redirect. The roster goes first because the file upload uses up the token.
@@ -732,7 +732,7 @@ function setupOrderForm() {
               });
           }
           message.className = 'form-message ' + (rosterOk ? 'success' : 'error') + ' show';
-          message.innerHTML = '✅ Order received! Your ID is <strong>' + escapeHtml(orderId) + '</strong> — redirecting…' + escapeHtml(note);
+          message.innerHTML = 'Order received. Your ID is <strong>' + escapeHtml(orderId) + '</strong> — redirecting…' + escapeHtml(note);
           redirect(orderId, payload.contact, delay);
         });
 
