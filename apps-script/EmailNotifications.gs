@@ -83,8 +83,8 @@ function getEmailQueueSheet_() {
   if (sheet.getLastRow() === 0) {
     sheet.appendRow(EMAIL_QUEUE_HEADERS);
     sheet.setFrozenRows(1);
-    sheet.getRange('A:B').setNumberFormat('@');
-    sheet.getRange('D:F').setNumberFormat('@');
+    emailTrySetTextFormat_(sheet, 'A:B', 'A:B');
+    emailTrySetTextFormat_(sheet, 'D:F', 'D:F');
     try { sheet.hideSheet(); } catch (ignore) {}
     return sheet;
   }
