@@ -321,6 +321,66 @@ function processUploadLocked_(p) {
   }
 }
 
+
+/** Basic cooldown for repeated public lookup/recovery attempts using the same inputs.
+ * This reduces accidental bursts and simple enumeration; it is not IP-based abuse
+ * protection and must not be treated as a substitute for stronger authentication.
+ */
+function publicRequestCooldown_(prefix, value, seconds) {
+  try {
+    var key = prefix + '_' + hashToken_(String(value || '')).slice(0, 40);
+    var cache = CacheService.getScriptCache();
+    if (cache.get(key)) return false;
+    cache.put(key, '1', seconds);
+  } catch (err) {
+    Logger.log('Public request cooldown unavailable: ' + err.message);
+  }
+  return true;
+}
+
+var ORDER_ACTIVITY_SHEET = 'OrderActivity';
+var ORDER_ACTIVITY_HEADERS = ['Timestamp', 'OrderID', 'Actor', 'Previous Status', 'New Status', 'Change'];
+
+function recordOrderActivity_(orderId, actor, previousStatus, newStatus, change) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(ORDER_ACTIVITY_SHEET);
+  if (!sheet) {
+    sheet = ss.insertSheet(ORDER_ACTIVITY_SHEET);
+    sheet.appendRow(ORDER_ACTIVITY_HEADERS);
+    sheet.setFrozenRows(1);
+  }
+  sheet.appendRow([new Date(), orderId, actor, previousStatus, newStatus, change]);
+}
+
+/** Creates a dated copy of the active order spreadsheet in a restricted Drive folder. */
+function createDailySpreadsheetBackup() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss) throw new Error('No active spreadsheet is available.');
+  var folders = DriveApp.getFoldersByName('Jueh Tailoring Spreadsheet Backups');
+  var folder = folders.hasNext() ? folders.next() : DriveApp.createFolder('Jueh Tailoring Spreadsheet Backups');
+  var tz = Session.getScriptTimeZone() || 'Asia/Manila';
+  var stamp = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd_HHmm');
+  var copy = DriveApp.getFileById(ss.getId()).makeCopy('Jueh Tailoring Backup ' + stamp, folder);
+  Logger.log('Spreadsheet backup created: ' + copy.getId());
+  return 'Backup created: ' + copy.getName();
+}
+
+/** Run once manually to authorize Drive and install one daily backup trigger. */
+function installDailyBackupTrigger() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss) throw new Error('Open the bound spreadsheet project before installing backups.');
+  var folderIterator = DriveApp.getFoldersByName('Jueh Tailoring Spreadsheet Backups');
+  if (!folderIterator.hasNext()) DriveApp.createFolder('Jueh Tailoring Spreadsheet Backups');
+  var triggers = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === 'createDailySpreadsheetBackup') {
+      return 'A daily spreadsheet backup trigger already exists.';
+    }
+  }
+  ScriptApp.newTrigger('createDailySpreadsheetBackup').timeBased().everyDays(1).atHour(2).create();
+  return 'Daily backup trigger installed. Confirm the first backup appears in Drive.';
+}
+
 function handleRequest_(p, method) {
   var action = String(p.action || '').trim();
   method = String(method || 'GET').toUpperCase();
@@ -399,6 +459,9 @@ function handleRequest_(p, method) {
     if (!lookupId || !lookupContact || lookupId.length > 80 || lookupContact.length > 150) {
       return errorOut_('Enter a valid Order ID and contact.');
     }
+    if (!publicRequestCooldown_('lookup', lookupId + '|' + lookupContact, 3)) {
+      return errorOut_('Please wait a few seconds before checking this order again.');
+    }
     var data = getOrdersSheet_().getDataRange().getValues();
     for (var r = 1; r < data.length; r++) {
       var row = data[r];
@@ -424,6 +487,9 @@ function handleRequest_(p, method) {
     var recoverName = safeText_(p.name, 100).toLowerCase();
     var recoverContact = normalizeContact_(p.contact);
     if (!recoverName || !recoverContact) return errorOut_('Enter both your name and contact.');
+    if (!publicRequestCooldown_('recover', recoverName + '|' + recoverContact, 15)) {
+      return errorOut_('Please wait before trying to recover an Order ID again.');
+    }
     var rdata = getOrdersSheet_().getDataRange().getValues();
     var matches = [];
     // Sheets are append-ordered, so scan upward from the newest record.
@@ -479,6 +545,17 @@ function handleRequest_(p, method) {
       if (hasStatus) sh.getRange(m + 1, 11).setValue(nextStatus);
       if (hasNote) sh.getRange(m + 1, 12).setValue(note);
       SpreadsheetApp.flush();
+      try {
+        var actor = isAdmin_(p.passcode) ? 'Admin' : 'Owner';
+        var changeLabel = [];
+        if (hasStatus && finalStatus !== previousStatus) changeLabel.push('Status changed');
+        if (hasNote && note !== String(d[m][11] || '')) changeLabel.push('Customer note changed');
+        if (changeLabel.length) {
+          recordOrderActivity_(targetId, actor, previousStatus, finalStatus, changeLabel.join('; '));
+        }
+      } catch (activityErr) {
+        Logger.log('Order activity log warning for ' + targetId + ': ' + activityErr.message);
+      }
       // Queue an email only when the status actually changes. The queue worker
       // sends it separately so MailApp latency cannot affect this response.
       var emailNotification = { queued: false, reason: 'status_unchanged' };
