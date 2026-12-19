@@ -213,7 +213,7 @@ OrderBoard.prototype.renderCard = function (order, index) {
           '<label>Method<select class="payment-method"><option value="GCash">GCash</option><option value="Cash">Cash</option></select></label>' +
           '<label>Reference / receipt note<input class="payment-reference" type="text" maxlength="120" placeholder="GCash reference (optional)"></label>' +
         '</div>' +
-        '<button type="button" class="btn-save payment-save" data-act="record-payment">Record verified payment</button>' +
+        '<button type="button" class="btn-save payment-save" data-act="record-payment">Save quote / record payment</button>' +
         '<div class="payment-history">Payment history loads after recording a payment.</div>' +
         '<div class="payment-feedback" aria-live="polite"></div>' +
       '</section>' +
@@ -326,9 +326,9 @@ OrderBoard.prototype.recordPayment = function (card) {
   var button = card.querySelector('.payment-save');
   var feedback = card.querySelector('.payment-feedback');
   var total = Number(totalInput.value);
-  var amount = Number(amountInput.value);
+  var amount = amountInput.value.trim() === '' ? 0 : Number(amountInput.value);
   if (!totalInput.value || !Number.isFinite(total) || total <= 0) { feedback.textContent = 'Enter the agreed total price first.'; totalInput.focus(); return; }
-  if (!amountInput.value || !Number.isFinite(amount) || amount <= 0) { feedback.textContent = 'Enter the payment amount received.'; amountInput.focus(); return; }
+  if (!Number.isFinite(amount) || amount < 0) { feedback.textContent = 'Enter a valid payment amount, or leave it blank to save only the quotation.'; amountInput.focus(); return; }
   if (button.disabled) return;
   button.disabled = true;
   button.textContent = 'Recording…';
@@ -342,7 +342,7 @@ OrderBoard.prototype.recordPayment = function (card) {
     reference: referenceInput.value.trim()
   }).then(function (res) {
     button.disabled = false;
-    button.textContent = 'Record verified payment';
+    button.textContent = 'Saving…';
     if (!res || res.status !== 'ok') {
       feedback.textContent = (res && res.message) || 'Payment was not recorded.';
       return;
@@ -360,11 +360,11 @@ OrderBoard.prototype.recordPayment = function (card) {
       '<strong>' + escapeHtml(res.paymentStatus) + '</strong>';
     amountInput.value = '';
     referenceInput.value = '';
-    feedback.textContent = 'Payment recorded. Verify the entry in the PaymentHistory sheet.';
+    feedback.textContent = amount > 0 ? 'Payment recorded. Verify the entry in the PaymentHistory sheet.' : 'Quotation saved. No payment has been recorded.';
     self.loadPaymentHistory(card);
   }).catch(function () {
     button.disabled = false;
-    button.textContent = 'Record verified payment';
+    button.textContent = 'Save quote / record payment';
     feedback.textContent = 'The response was not received. Check PaymentHistory before retrying to avoid duplicate entries.';
   });
 };
