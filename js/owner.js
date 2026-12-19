@@ -12,6 +12,8 @@ document.addEventListener('DOMContentLoaded', function () {
   const logoutBtn = document.getElementById('logout-btn');
 
   let savedPasscode = '';
+  let inactivityTimer = null;
+  const INACTIVITY_LIMIT_MS = 15 * 60 * 1000;
 
   const board = new OrderBoard({
     listEl: document.getElementById('order-list'),
@@ -22,11 +24,36 @@ document.addEventListener('DOMContentLoaded', function () {
     getPasscode: function () { return savedPasscode; }
   });
 
+  function clearInactivityTimer() {
+    if (inactivityTimer) window.clearTimeout(inactivityTimer);
+    inactivityTimer = null;
+  }
+
+  function resetInactivityTimer() {
+    clearInactivityTimer();
+    if (!savedPasscode) return;
+    inactivityTimer = window.setTimeout(function () {
+      logout('You were logged out after 15 minutes of inactivity. Sign in again to protect customer information.');
+    }, INACTIVITY_LIMIT_MS);
+  }
+
+  function logout(message) {
+    clearInactivityTimer();
+    sessionStorage.removeItem('ownerPasscode');
+    savedPasscode = '';
+    dashboard.classList.add('hidden');
+    gate.classList.remove('hidden');
+    logoutBtn.classList.add('hidden');
+    passcodeInput.value = '';
+    gateError.textContent = message || '';
+  }
+
   function showDashboard(orders) {
     gate.classList.add('hidden');
     dashboard.classList.remove('hidden');
     logoutBtn.classList.remove('hidden');
     board.setOrders(orders);
+    resetInactivityTimer();
   }
 
   function login() {
@@ -65,14 +92,14 @@ document.addEventListener('DOMContentLoaded', function () {
     if (e.key === 'Enter') login();
   });
 
-  logoutBtn.addEventListener('click', function () {
-    sessionStorage.removeItem('ownerPasscode');
-    savedPasscode = '';
-    dashboard.classList.add('hidden');
-    gate.classList.remove('hidden');
-    logoutBtn.classList.add('hidden');
-    passcodeInput.value = '';
-    gateError.textContent = '';
+  logoutBtn.addEventListener('click', function () { logout('You have been logged out.'); });
+
+  ['pointerdown', 'keydown', 'touchstart', 'scroll'].forEach(function (eventName) {
+    document.addEventListener(eventName, resetInactivityTimer, { passive: true });
+  });
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) clearInactivityTimer();
+    else resetInactivityTimer();
   });
 
   // Stay logged in across refreshes within the same tab session.
