@@ -942,3 +942,134 @@
 /* Supplied Jueh banner is artwork, so preserve the complete graphic instead of cropping it. */
 .atelier-image { background: #090A0D; }
 .atelier-image img { object-fit: contain; }
+
+
+/* Premium motion details: restrained, responsive, and reduced-motion aware. */
+@keyframes gold-line-in {
+  from { transform: scaleX(0); transform-origin: left; opacity: .35; }
+  to { transform: scaleX(1); transform-origin: left; opacity: 1; }
+}
+@keyframes soft-image-focus {
+  from { opacity: .72; filter: saturate(.72); transform: scale(1.045); }
+  to { opacity: 1; filter: saturate(1); transform: scale(1); }
+}
+@keyframes detail-rise {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.home-page .nav-links a {
+  position: relative;
+  transition: color .25s ease;
+}
+.home-page .nav-links a::after {
+  background: #C7A64A;
+  transform: scaleX(0);
+  transform-origin: right;
+  transition: transform .38s cubic-bezier(.2,.7,.2,1);
+}
+.home-page .nav-links a:hover::after,
+.home-page .nav-links a:focus-visible::after {
+  transform: scaleX(1);
+  transform-origin: left;
+}
+.home-page .hero-photo {
+  animation: campaign-image-in 1.6s cubic-bezier(.18,.72,.22,1) .08s both;
+  will-change: transform;
+}
+.home-page .collection-card {
+  transition: border-color .45s ease, transform .55s cubic-bezier(.2,.7,.2,1), box-shadow .55s ease;
+  border: 1px solid rgba(199,166,74,0);
+}
+.home-page .collection-card:hover {
+  transform: translateY(-5px);
+  border-color: rgba(199,166,74,.52);
+  box-shadow: 0 18px 42px rgba(0,0,0,.22);
+}
+.home-page .collection-card img {
+  transition: transform 1.15s cubic-bezier(.18,.72,.22,1), filter .7s ease;
+}
+.home-page .collection-card:hover img {
+  transform: scale(1.065);
+  filter: saturate(1.08);
+}
+.home-page .collection-card::after {
+  transition: opacity .55s ease, background .55s ease;
+}
+.home-page .process-item {
+  transition: padding-left .35s ease, border-color .35s ease;
+}
+.home-page .process-item:hover {
+  padding-left: 9px;
+  border-color: rgba(199,166,74,.75);
+}
+.home-page .process-arrow {
+  display: inline-block;
+  transition: transform .35s cubic-bezier(.2,.7,.2,1), color .25s ease;
+}
+.home-page .process-item:hover .process-arrow { transform: translateX(6px); color: #E2C56F; }
+.home-page .btn-primary,
+.home-page .btn-outline {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  transition: color .3s ease, background .3s ease, border-color .3s ease, transform .3s ease, box-shadow .3s ease;
+}
+.home-page .btn-primary::after,
+.home-page .btn-outline::after {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  content: "";
+  background: linear-gradient(110deg, transparent 20%, rgba(255,255,255,.26) 48%, transparent 72%);
+  transform: translateX(-120%);
+  transition: transform .7s cubic-bezier(.2,.7,.2,1);
+}
+.home-page .btn-primary:hover::after,
+.home-page .btn-outline:hover::after { transform: translateX(120%); }
+.home-page .btn-primary:hover:not(:disabled),
+.home-page .btn-outline:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 9px 22px rgba(0,0,0,.2);
+}
+.home-page .atelier-image img {
+  transition: transform 1.1s cubic-bezier(.18,.72,.22,1), filter .7s ease;
+}
+.home-page .atelier-image:hover img { transform: scale(1.025); filter: contrast(1.04); }
+.home-page .faq-question {
+  transition: color .25s ease, padding-left .3s ease;
+}
+.home-page .faq-question:hover { padding-left: 5px; color: #D7B95F; }
+.home-page .faq-question::after {
+  transition: transform .35s cubic-bezier(.2,.7,.2,1), color .25s ease;
+}
+.home-page .faq-item.open .faq-question::after { transform: rotate(45deg) scale(1.12); }
+.home-page .footer-col a { transition: color .25s ease, padding-left .25s ease; }
+.home-page .footer-col a:hover { padding-left: 4px; color: #E2C56F; }
+.home-page .reveal.visible .eyebrow { animation: detail-rise .65s .05s both; }
+.home-page .reveal.visible .section-title { animation: detail-rise .75s .08s both; }
+.home-page .reveal.visible .section-intro { animation: detail-rise .7s .16s both; }
+.home-page .collection-card.reveal.visible { animation: detail-rise .8s both; }
+.home-page .collection-side .collection-card:nth-child(2) { transition-delay: .08s; }
+.home-page .hero-copy .hero-actions { animation: detail-rise .75s .42s both; }
+.home-page .hero-footnote { animation: detail-rise .75s .55s both; }
+@media (hover: none) {
+  .home-page .collection-card:hover,
+  .home-page .process-item:hover,
+  .home-page .btn-primary:hover,
+  .home-page .btn-outline:hover { transform: none; box-shadow: none; }
+}
+@media (max-width: 720px) {
+  .home-page .process-item:hover { padding-left: 0; }
+  .home-page .collection-card:hover { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-page .collection-card,
+  .home-page .collection-card img,
+  .home-page .process-item,
+  .home-page .process-arrow,
+  .home-page .btn-primary,
+  .home-page .btn-outline,
+  .home-page .atelier-image img,
+  .home-page .faq-question,
+  .home-page .footer-col a { transition: none !important; }
+}
