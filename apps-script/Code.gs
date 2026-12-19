@@ -547,8 +547,9 @@ function handleRequest_(p, method) {
     var reference = safeText_(p.reference, 120);
     if (!targetId || targetId.length > 80) return errorOut_('Invalid order ID.');
     if (!isFinite(total) || total <= 0 || total > 10000000) return errorOut_('Enter a valid agreed total amount.');
-    if (!isFinite(amount) || amount <= 0 || amount > 10000000) return errorOut_('Enter a valid payment amount.');
-    if (['GCash', 'Cash'].indexOf(method) === -1) return errorOut_('Choose GCash or Cash.');
+    if (!isFinite(amount) || amount < 0 || amount > 10000000) return errorOut_('Enter a valid payment amount.');
+    if (amount > 0 && ['GCash', 'Cash'].indexOf(method) === -1) return errorOut_('Choose GCash or Cash for a received payment.');
+    if (amount === 0 && !method) method = '';
     var paymentLock = LockService.getScriptLock();
     var paymentLocked = false;
     try {
@@ -576,12 +577,12 @@ function handleRequest_(p, method) {
         paymentSheet.appendRow(PAYMENT_HEADERS);
         paymentSheet.setFrozenRows(1);
       }
-      paymentSheet.appendRow([new Date(), targetId, amount, method, reference, isAdmin_(p.passcode) ? 'Admin' : 'Owner']);
+      if (amount > 0) paymentSheet.appendRow([new Date(), targetId, amount, method, reference, isAdmin_(p.passcode) ? 'Admin' : 'Owner']);
       var paidAfter = Math.round((paidBefore + amount) * 100) / 100;
       var balance = Math.max(0, Math.round((currentTotal - paidAfter) * 100) / 100);
       var paymentStatus = balance <= 0 ? 'Paid' : paidAfter > 0 ? 'Partially paid' : 'Unpaid';
       orderSheet.getRange(orderRow, totalCol).setValue(currentTotal);
-      orderSheet.getRange(orderRow, methodCol).setValue(method);
+      if (amount > 0) orderSheet.getRange(orderRow, methodCol).setValue(method);
       orderSheet.getRange(orderRow, paidCol).setValue(paidAfter);
       orderSheet.getRange(orderRow, statusCol).setValue(paymentStatus);
       SpreadsheetApp.flush();
