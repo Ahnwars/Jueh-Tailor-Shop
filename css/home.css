@@ -1051,3 +1051,32 @@ section[aria-label="Business information"] .steps p {
   .footer-top { grid-template-columns: 1fr; }
   .consent-box { border-radius: 2px; box-shadow: none; }
 }
+
+/* JUEH TAILORING EDITORIAL REDESIGN — final cascade fixes */
+.nav-links a { color: var(--muted); }
+.nav-links a:hover { color: var(--text); }
+.icon-btn {
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--text);
+}
+.icon-btn:hover { background: #EEF0EB; }
+.site-header.menu-open .nav-links {
+  background: var(--page);
+  border-bottom: 1px solid var(--border);
+}
+.site-header.menu-open .nav-links a { color: var(--text); }
+.consent { background: rgba(26, 26, 26, .72); }
+.consent-box {
+  border-radius: 2px;
+  background: var(--page);
+  box-shadow: none;
+}
+.consent-check { border-radius: 2px; }
+.consent-check input { accent-color: var(--amber); }
+.hero .specimen-caption {
+  max-width: none;
+  margin: 0;
+  line-height: 1.2;
+}
