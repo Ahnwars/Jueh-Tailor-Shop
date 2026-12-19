@@ -371,3 +371,15 @@ img { height: auto; }
     transition-duration: .01ms !important;
   }
 }
+
+/* Compact phones: preserve the order and tracking actions without crowding the header. */
+@media (max-width: 380px) {
+  :root { --page-gutter: 13px; }
+  .header-inner { grid-template-columns: minmax(0, 1fr) auto; gap: 7px; padding-inline: var(--page-gutter); }
+  .brand-wordmark { font-size: 29px; }
+  .brand-place { font-size: 7px; letter-spacing: .08em; }
+  .header-actions { gap: 7px; }
+  .track-link { font-size: 9px; }
+  .header-actions .btn { min-height: 34px; padding: 7px 8px; font-size: 8px; letter-spacing: 0; }
+  .menu-btn { width: 34px; height: 34px; }
+}
