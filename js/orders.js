@@ -236,8 +236,10 @@ OrderBoard.prototype.saveOrder = function (button) {
   const orderId = orderKey(order);
   const contact = order['Contact'] || '';
   const contactIsEmail = contact.indexOf('@') !== -1;
-  const wasAlreadyDone = order['Status'] === 'Done';
-  const isNowDone = newStatus === 'Done';
+  const previousStatus = order['Status'] || 'New';
+  const statusChanged = newStatus !== previousStatus;
+  const shouldNotifyCustomer = statusChanged &&
+    (newStatus === 'Ongoing' || newStatus === 'Done');
 
   button.disabled = true;
   button.textContent = 'Saving…';
@@ -265,10 +267,10 @@ OrderBoard.prototype.saveOrder = function (button) {
       button.textContent = '✓ Saved';
       button.classList.add('saved');
 
-      // The backend reports whether a customer email was queued. Queued does
-      // not mean delivered, so the owner sees the correct distinction.
-      if (isNowDone && !wasAlreadyDone) {
-        self.showNotifyTag(card, contactIsEmail, !!contact, res.emailNotification);
+      // The backend reports whether a customer email was queued for each
+      // meaningful work status. Queued does not mean delivered.
+      if (shouldNotifyCustomer) {
+        self.showNotifyTag(card, contactIsEmail, !!contact, res.emailNotification, newStatus);
       }
 
       const activeStatus = self.statusFilterEl.value;
@@ -288,7 +290,7 @@ OrderBoard.prototype.saveOrder = function (button) {
     });
 };
 
-OrderBoard.prototype.showNotifyTag = function (card, isEmail, hasContact, notification) {
+OrderBoard.prototype.showNotifyTag = function (card, isEmail, hasContact, notification, status) {
   const actionsRow = card.querySelector('.order-actions');
   const existing = actionsRow.querySelector('.notice-tag');
   if (existing) existing.remove();
@@ -296,17 +298,19 @@ OrderBoard.prototype.showNotifyTag = function (card, isEmail, hasContact, notifi
   if (!hasContact) return;
 
   const result = notification || {};
+  const statusLabel = status === 'Ongoing' ? 'Ongoing' : 'Done';
   const tag = document.createElement('span');
   tag.className = 'notice-tag' + (isEmail ? ' email' : '');
 
   if (!isEmail) {
-    tag.textContent = 'Order marked Done. No email was queued because the contact is a phone number.';
+    tag.textContent = 'Order marked ' + statusLabel + '. No email was queued because the contact is a phone number.';
   } else if (result.queued && result.alreadyQueued) {
-    tag.textContent = 'Completion email was already queued or processed.';
+    tag.textContent = statusLabel + ' notification was already queued or processed.';
   } else if (result.queued) {
-    tag.textContent = 'Completion email queued. Delivery is not yet confirmed.';
+    tag.textContent = statusLabel + ' notification queued. Delivery is not yet confirmed.';
   } else {
-    tag.textContent = 'Order saved, but the completion email was not queued. Check EmailQueue.';
+    tag.textContent = statusLabel + ' saved, but the email was not queued (' +
+      String(result.reason || 'unknown reason') + '). Check EmailQueue.';
   }
 
   actionsRow.insertBefore(tag, actionsRow.firstChild);
