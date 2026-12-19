@@ -14,7 +14,7 @@
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Serif+Display:ital@0;1&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/base.css">
 <link rel="stylesheet" href="css/home.css">
 <link rel="stylesheet" href="css/chat.css">
@@ -67,12 +67,35 @@
 
 <section class="hero">
   <div class="container">
-    <p class="eyebrow">Custom Apparel, Made Right</p>
-    <h1>Gear Built for <span>Champions</span></h1>
-    <p>Premium custom jerseys, uniforms, and apparel — ordered online, crafted by hand, tracked in real time. Based in Manolo Fortich, Bukidnon.</p>
-    <div class="hero-actions">
-      <button class="btn btn-primary" onclick="document.getElementById('order').scrollIntoView({behavior:'smooth'})">Place an Order</button>
-      <a href="lookup.html" class="btn btn-outline">Track My Order</a>
+    <div class="hero-grid">
+      <div class="hero-copy">
+        <p class="eyebrow">Made to order in Bukidnon</p>
+        <h1>Uniforms made for <span>your team.</span></h1>
+        <p>Custom jerseys, school uniforms, and everyday apparel. Send your specifications online; our shop will confirm the details before production.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#order">Place an Order</a>
+          <a href="lookup.html" class="btn btn-outline">Track an Order</a>
+        </div>
+      </div>
+      <div class="hero-specimen" aria-label="Illustrative custom jersey layout">
+        <div class="specimen-meta">
+          <span>JT / Series 01</span>
+          <span>Manolo Fortich, PH</span>
+        </div>
+        <svg class="hero-jersey" viewBox="0 0 300 340" role="img" aria-label="Green custom jersey illustration">
+          <path d="M112 26 L150 48 L188 26 L220 41 L270 91 L238 129 L216 108 L216 318 L84 318 L84 108 L62 129 L30 91 L80 41 Z" fill="#426B54"/>
+          <path d="M112 26 L150 48 L188 26 L174 71 L150 86 L126 71 Z" fill="#F4F4F0"/>
+          <path d="M84 108 L108 127 L108 318 M216 108 L192 127 L192 318" fill="none" stroke="#AFC1B1" stroke-width="3"/>
+          <path d="M42 99 L68 121 L84 108 M258 99 L232 121 L216 108" fill="none" stroke="#AFC1B1" stroke-width="3"/>
+          <text x="150" y="211" fill="#FAF9F6" text-anchor="middle" font-family="Georgia, serif" font-size="100" font-weight="700">08</text>
+          <text x="150" y="250" fill="#DDE8DF" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" letter-spacing="4">JUEH TEAM</text>
+        </svg>
+        <p class="specimen-caption">Illustrative jersey layout</p>
+        <div class="specimen-foot">
+          <span>Teamwear</span>
+          <span>Made to order</span>
+        </div>
+      </div>
     </div>
   </div>
 </section>
@@ -113,27 +136,30 @@
     </div>
     <div class="service-grid">
       <div class="service reveal">
-        <h3>🏅 Sports Jerseys</h3>
-        <p>Basketball, volleyball, football, badminton and more. Full sublimation with team colors, numbers, and names.</p>
+        <span class="service-index">01 / SPORTS</span>
+        <h3>Sports jerseys</h3>
+        <p>Basketball, volleyball, football, badminton and more. Set the colors, names, and numbers for your team.</p>
       </div>
       <div class="service reveal">
-        <h3>👔 Team Uniforms</h3>
-        <p>School, corporate, and club uniforms. Bulk orders with consistent sizing and premium fabric options.</p>
+        <span class="service-index">02 / GROUPS</span>
+        <h3>Team uniforms</h3>
+        <p>School, company, and club uniforms. Share the roster and sizing details for a coordinated order.</p>
       </div>
       <div class="service reveal">
-        <h3>✂️ Custom Apparel</h3>
-        <p>T-shirts, hoodies, polo shirts, and specialty items. Bring your design or we'll create one together.</p>
+        <span class="service-index">03 / EVERYDAY</span>
+        <h3>Custom apparel</h3>
+        <p>T-shirts, hoodies, polo shirts, and other pieces made to your requested specifications.</p>
       </div>
     </div>
   </div>
 </section>
 
-<section class="process" aria-label="Business statistics">
+<section class="process" aria-label="Business information">
   <div class="container">
-    <div class="steps" style="text-align:center">
-      <div class="reveal"><span class="step-number" data-count-to="500">0</span><p>Orders Fulfilled</p></div>
-      <div class="reveal"><span class="step-number" data-count-to="200">0</span><p>Happy Customers</p></div>
-      <div class="reveal"><span class="step-number" data-count-to="3">0</span><p>Years in Business</p></div>
+    <div class="steps">
+      <div class="reveal"><span class="step-number">01 / LOCAL SHOP</span><p>Based in Manolo Fortich, Bukidnon.</p></div>
+      <div class="reveal"><span class="step-number">02 / MADE TO ORDER</span><p>Share sizes, quantities, design details, and deadlines in one request.</p></div>
+      <div class="reveal"><span class="step-number">03 / ORDER TRACKING</span><p>Use your Order ID to check progress and message the shop.</p></div>
     </div>
   </div>
 </section>
