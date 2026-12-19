@@ -1,14 +1,14 @@
 /* JUEH TAILORING — shared visual system */
 :root {
-  --paper: #F5F3EE;
-  --paper-deep: #ECEAE3;
-  --surface: #FBFAF7;
-  --ink: #171A17;
-  --muted: #747B73;
-  --line: #D9DAD3;
-  --green: #244A38;
-  --green-deep: #193629;
-  --green-soft: #DCE5DC;
+  --paper: #111216;
+  --paper-deep: #191A1F;
+  --surface: #202127;
+  --ink: #F1F0EC;
+  --muted: #A6A49D;
+  --line: #37383D;
+  --green: #C7A64A;
+  --green-deep: #090A0D;
+  --green-soft: #2A261B;
   --white: #FFF;
   --danger: #A83C32;
   --success: #355D43;
