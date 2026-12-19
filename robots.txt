@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /owner.html
+Disallow: /admin.html
+Sitemap: https://ahnwars.github.io/Jueh-Tailor-Shop/sitemap.xml
