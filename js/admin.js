@@ -36,7 +36,6 @@ document.addEventListener('DOMContentLoaded', function () {
   setupLogins();
   setupSiteToggle();
   setupLogout();
-  restoreSession();
 
   /* ---------- Tabs ---------- */
 
@@ -92,8 +91,6 @@ document.addEventListener('DOMContentLoaded', function () {
 
         isAdmin = false;
         apiPasscode = passcode;
-        sessionStorage.setItem('adminGatePasscode', passcode);
-        sessionStorage.setItem('adminGateRole', '0');
         enterDashboard(res.orders || []);
       })
       .catch(function () {
@@ -127,8 +124,6 @@ document.addEventListener('DOMContentLoaded', function () {
 
         isAdmin = true;
         apiPasscode = passcode;
-        sessionStorage.setItem('adminGatePasscode', passcode);
-        sessionStorage.setItem('adminGateRole', '1');
         enterDashboard(res.orders || []);
       })
       .catch(function () {
@@ -267,18 +262,6 @@ document.addEventListener('DOMContentLoaded', function () {
     });
   }
 
-  function restoreSession() {
-    const storedPasscode = sessionStorage.getItem('adminGatePasscode');
-    const storedRole = sessionStorage.getItem('adminGateRole');
-    if (!storedPasscode) return;
-
-    isAdmin = storedRole === '1';
-    apiPasscode = storedPasscode;
-
-    callApi('getOrders', { passcode: apiPasscode })
-      .then(function (res) {
-        if (res.status === 'ok') enterDashboard(res.orders || []);
-      })
-      .catch(function () {});
-  }
-});
+  // Require a fresh passcode after every page load. Do not persist the secret in browser storage.
+  sessionStorage.removeItem('adminGatePasscode');
+  sessionStorage.removeItem('adminGateRole');});
