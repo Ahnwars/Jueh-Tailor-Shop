@@ -1,7 +1,7 @@
 /*
  * home.js
- * Behaviour for index.html: the consent popup, sticky header, mobile menu,
- * dark mode toggle, animated counters, FAQ accordion, and the order form.
+ * Behaviour for index.html: consent, sticky navigation, campaign motion,
+ * scroll reveals, FAQ accordion, and the order form.
  */
 
 document.addEventListener('DOMContentLoaded', function () {
@@ -181,42 +181,6 @@ function setupCampaignMotion() {
   window.addEventListener('scroll', update, { passive: true });
   window.addEventListener('resize', update, { passive: true });
   update();
-}
-
-/* ---------- Animated stat counters ---------- */
-
-function setupCounters() {
-  const counters = document.querySelectorAll('[data-count-to]');
-  const observer = new IntersectionObserver(
-    function (entries) {
-      entries.forEach(function (entry) {
-        if (!entry.isIntersecting) return;
-        animateCounter(entry.target);
-        observer.unobserve(entry.target);
-      });
-    },
-    { threshold: 0.6 }
-  );
-
-  counters.forEach(function (el) {
-    observer.observe(el);
-  });
-}
-
-function animateCounter(el) {
-  const target = Number(el.dataset.countTo);
-  const duration = 1300;
-  let start = null;
-
-  function step(timestamp) {
-    if (start === null) start = timestamp;
-    const progress = Math.min((timestamp - start) / duration, 1);
-    const eased = 1 - Math.pow(1 - progress, 3);
-    el.textContent = Math.round(eased * target) + '+';
-    if (progress < 1) requestAnimationFrame(step);
-  }
-
-  requestAnimationFrame(step);
 }
 
 /* ---------- FAQ accordion ---------- */
