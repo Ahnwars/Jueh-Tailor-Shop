@@ -723,14 +723,10 @@ function jtBackupSheet_(ss, sheetName) {
  * enforce their own types, so log the warning and continue the repair.
  */
 function jtTrySetTextFormat_(sheet, columnLetter, sheetName) {
-  try {
-    sheet.getRange(columnLetter + ':' + columnLetter).setNumberFormat('@');
-  } catch (err) {
-    Logger.log(
-      'Skipped text formatting for ' + sheetName + ' column ' + columnLetter +
-      ' because the column may be typed: ' + (err && err.message ? err.message : err)
-    );
-  }
+  // Intentionally disabled: Google Sheets typed table columns reject
+  // setNumberFormat(). The repair routine does not need number formatting.
+  Logger.log('Skipped optional text formatting for ' + sheetName + ' column ' + columnLetter + '.');
+  return false;
 }
 
 function jtFormatRepairedSheet_(sheet, sheetName) {
