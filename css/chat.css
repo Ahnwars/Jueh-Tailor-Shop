@@ -144,3 +144,23 @@
 }
 .cw .bubble-time { margin-top: 3px; color: var(--muted); font-size: .7rem; }
 .cw .chat-empty { padding: 10px; color: var(--muted); font-size: .85rem; text-align: center; }
+
+/* JUEH TAILORING EDITORIAL REDESIGN — chat */
+.cw-fab {
+  border: 1px solid var(--text);
+  border-radius: 2px;
+  background: var(--text);
+  color: var(--page);
+  box-shadow: none;
+  font-size: 13px;
+}
+.cw-fab:hover { background: var(--amber); border-color: var(--amber); }
+.cw-panel { border-radius: 2px; box-shadow: 0 12px 32px rgba(26,26,26,.14); }
+.cw-head { background: var(--text); color: var(--page); }
+.cw-head strong { font-family: var(--font-head); font-size: 21px; font-weight: 400; }
+.cw-view input, .cw-view textarea { border-radius: 2px; }
+.cw-btn { border-radius: 2px; background: var(--amber); color: white; }
+.cw-btn:hover:not(:disabled) { background: var(--amber-dark); }
+.cw-thread { border-radius: 2px; }
+.cw .bubble { border-radius: 4px; }
+.cw .bubble-row.mine .bubble { background: var(--amber); color: white; }
