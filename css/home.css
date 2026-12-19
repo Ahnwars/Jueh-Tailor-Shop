@@ -70,7 +70,7 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center 35%;
+  object-position: center 42%;
   transform: scale(1.065);
   translate: 0 var(--hero-parallax, 0px);
   animation: campaign-image-in 1.35s cubic-bezier(.18,.72,.22,1) .08s forwards;
@@ -240,7 +240,7 @@
   justify-content: flex-end;
   padding: 22px;
   overflow: hidden;
-  background: #D5D6CE;
+  background: #17191F;
   color: #FFF;
   isolation: isolate;
 }
@@ -269,7 +269,8 @@
   grid-template-rows: minmax(280px, 1fr) minmax(190px, .62fr);
   gap: 16px;
 }
-.collection-card-detail { min-height: 280px; }
+.collection-card-detail { min-height: 280px; background: #17191F; }
+.collection-card-detail::after { background: linear-gradient(180deg, rgba(9,10,13,.24), rgba(9,10,13,.78)); }
 .collection-card-index {
   margin-bottom: auto;
   color: rgba(255,255,255,.88);
@@ -401,14 +402,14 @@
   position: relative;
   min-height: clamp(340px, 44vw, 570px);
   overflow: hidden;
-  background: #B7B8B1;
+  background: #090A0D;
 }
 .atelier-image img {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   transition: transform 1.1s cubic-bezier(.18,.72,.22,1);
 }
 .atelier-image:hover img { transform: scale(1.04); }
@@ -936,3 +937,8 @@
   .home-page .brand-seal { width: 29px; height: 29px; font-size: 19px; }
 }
 
+
+
+/* Supplied Jueh banner is artwork, so preserve the complete graphic instead of cropping it. */
+.atelier-image { background: #090A0D; }
+.atelier-image img { object-fit: contain; }
