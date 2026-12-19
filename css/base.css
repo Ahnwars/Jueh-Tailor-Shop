@@ -16,6 +16,22 @@
   --font-body: 'Manrope', Arial, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
   --page-gutter: clamp(20px, 4.5vw, 72px);
+
+  /* Compatibility aliases used by the existing owner, admin and tracking styles. */
+  --page: var(--paper);
+  --field: var(--surface);
+  --text: var(--ink);
+  --border: var(--line);
+  --amber: var(--green);
+  --amber-dark: var(--green-deep);
+  --rust: var(--green);
+  --navy: var(--ink);
+  --navy-mid: var(--green);
+  --navy-deep: var(--green-deep);
+  --ok: var(--success);
+  --err: var(--danger);
+  --focus: var(--green);
+  --font-head: var(--font-display);
 }
 
 *, *::before, *::after { box-sizing: border-box; }
