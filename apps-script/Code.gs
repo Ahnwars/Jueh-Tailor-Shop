@@ -426,8 +426,15 @@ function handleRequest_(p, method) {
       lock.waitLock(5000);
       orderId = makeOrderId_();
       uploadToken = makeUploadToken_();
-      getOrdersSheet_().appendRow([
-        orderId, new Date(), safeText_(name, 100), safeText_(contact, 150),
+      var ordersSheet = getOrdersSheet_();
+      var storedContact = normalizeContact_(contact);
+      // Google Sheets otherwise interprets a phone number as a number and
+      // silently drops its leading zero (for example, 09976661142).
+      // Format the destination cell as plain text before writing the value.
+      var contactCell = ordersSheet.getRange(ordersSheet.getLastRow() + 1, 4);
+      contactCell.setNumberFormat('@');
+      ordersSheet.appendRow([
+        orderId, new Date(), safeText_(name, 100), storedContact,
         safeText_(itemType, 100), quantity, safeText_(p.sizes, 500),
         safeText_(p.details, 1500), safeText_(p.deadline, 20),
         safeText_(p.budget, 100), 'New', '', '', hashToken_(uploadToken)
