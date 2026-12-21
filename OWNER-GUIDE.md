@@ -16,6 +16,18 @@ This guide describes the website workflow. It does not replace practical trainin
 5. Update status accurately: New = awaiting review; Ongoing = accepted and in production; Done = complete and ready for agreed handover.
 6. Use customer notes for concise, non-sensitive updates.
 
+## Forgot Order ID requests
+The public tracking page no longer reveals matching orders from a name and contact search. Customers can submit a private recovery request instead.
+
+1. Open the **OrderRecoveryRequests** tab in the order spreadsheet.
+2. Find the request using its reference number. The row includes the customer's name, original contact if remembered, reply contact, order description and approximate date.
+3. Compare the details with the private **Orders** sheet. Treat the supplied details as clues, not proof of identity.
+4. Where possible, verify the request using the original contact already saved on the order. If that is unavailable, ask for additional details or arrange verification directly with the customer before sharing an Order ID.
+5. Send only the relevant Order ID to the verified customer. Do not disclose other orders, customer details or payment information.
+6. Change the request's Status from **Pending** to **Resolved** after handling it.
+
+An owner email alert is queued when `OWNER_NOTIFY_EMAIL` is configured. The request is saved in **OrderRecoveryRequests** even if the email alert cannot be queued, so check the sheet if an expected alert does not arrive. The alert depends on the email queue trigger being active.
+
 ## Customer messages
 - Use the inbox attached to the relevant order.
 - Never ask customers for passwords, payment PINs or one-time codes.
