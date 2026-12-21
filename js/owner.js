@@ -10,8 +10,14 @@ document.addEventListener('DOMContentLoaded', function () {
   const loginBtn = document.getElementById('login-btn');
   const gateError = document.getElementById('gate-error');
   const logoutBtn = document.getElementById('logout-btn');
+  const siteControl = document.getElementById('site-control');
+  const siteToggle = document.getElementById('site-toggle');
+  const toggleLabel = document.getElementById('toggle-label');
+  const siteStatusDesc = document.getElementById('site-status-desc');
 
   let savedPasscode = '';
+  let siteOpen = true;
+  let togglingSite = false;
   let inactivityTimer = null;
   const INACTIVITY_LIMIT_MS = 15 * 60 * 1000;
 
@@ -23,6 +29,8 @@ document.addEventListener('DOMContentLoaded', function () {
     statusFilterEl: document.getElementById('status-filter'),
     getPasscode: function () { return savedPasscode; }
   });
+
+  setupSiteToggle();
 
   function clearInactivityTimer() {
     if (inactivityTimer) window.clearTimeout(inactivityTimer);
@@ -44,6 +52,8 @@ document.addEventListener('DOMContentLoaded', function () {
     dashboard.classList.add('hidden');
     gate.classList.remove('hidden');
     logoutBtn.classList.add('hidden');
+    siteControl.classList.add('hidden');
+    siteToggle.disabled = true;
     passcodeInput.value = '';
     gateError.textContent = message || '';
   }
@@ -52,8 +62,79 @@ document.addEventListener('DOMContentLoaded', function () {
     gate.classList.add('hidden');
     dashboard.classList.remove('hidden');
     logoutBtn.classList.remove('hidden');
+    siteControl.classList.remove('hidden');
+    siteToggle.disabled = true;
+    loadSiteStatus();
     board.setOrders(orders);
     resetInactivityTimer();
+  }
+
+  function setupSiteToggle() {
+    siteToggle.addEventListener('change', function () {
+      if (togglingSite) {
+        siteToggle.checked = siteOpen;
+        return;
+      }
+
+      const wantsOpen = siteToggle.checked;
+      const confirmed = window.confirm(
+        wantsOpen
+          ? 'Resume accepting new orders?'
+          : 'Pause new orders? Customers will still be able to track existing orders and send messages.'
+      );
+      if (!confirmed) {
+        siteToggle.checked = siteOpen;
+        return;
+      }
+
+      togglingSite = true;
+      siteToggle.disabled = true;
+      siteStatusDesc.textContent = 'Updating order availability…';
+
+      callApi('setSiteStatus', {
+        passcode: savedPasscode,
+        open: wantsOpen ? 'true' : 'false'
+      }).then(function (res) {
+        togglingSite = false;
+        if (res && res.status === 'ok') {
+          siteOpen = wantsOpen;
+          updateSiteStatusUI();
+        } else {
+          siteToggle.checked = siteOpen;
+          siteToggle.disabled = false;
+          siteStatusDesc.textContent = (res && res.message) || 'Could not update order availability.';
+        }
+      }).catch(function () {
+        togglingSite = false;
+        siteToggle.checked = siteOpen;
+        siteToggle.disabled = false;
+        siteStatusDesc.textContent = 'Connection error. Order availability was not changed.';
+      });
+    });
+  }
+
+  function loadSiteStatus() {
+    siteStatusDesc.textContent = 'Checking order availability…';
+    siteToggle.disabled = true;
+    callApi('getSiteStatus', {}).then(function (res) {
+      if (!res || res.status !== 'ok') {
+        siteStatusDesc.textContent = 'Could not load order availability. Refresh and sign in again.';
+        return;
+      }
+      siteOpen = res.open !== false;
+      updateSiteStatusUI();
+    }).catch(function () {
+      siteStatusDesc.textContent = 'Could not reach the site-status service. Refresh and sign in again.';
+    });
+  }
+
+  function updateSiteStatusUI() {
+    siteToggle.checked = siteOpen;
+    toggleLabel.textContent = siteOpen ? 'Open' : 'Paused';
+    siteStatusDesc.textContent = siteOpen
+      ? 'New order requests are being accepted.'
+      : 'New orders are paused. Tracking and messages remain available.';
+    siteToggle.disabled = false;
   }
 
   function login() {
