@@ -217,9 +217,9 @@ function sendDoneEmail_(contact, name, orderId) {
 
 function sendTextBeeSms_(contact, message, orderId) {
   var apiKey = getSecret_('TEXTBEE_API_KEY');
-  if (!apiKey) return;
+  if (!apiKey) return { sent: false, reason: 'not_configured' };
   var phone = normalizeSmsPhone_(contact);
-  if (!phone) return;
+  if (!phone) return { sent: false, reason: 'invalid_phone' };
   try {
     var payload = { recipients: [phone], message: message };
     var deviceId = getSecret_('TEXTBEE_DEVICE_ID');
@@ -234,26 +234,42 @@ function sendTextBeeSms_(contact, message, orderId) {
     var code = response.getResponseCode();
     if (code < 200 || code >= 300) {
       Logger.log('TextBee SMS failed for order ' + orderId + '. HTTP ' + code);
+      return { sent: false, reason: 'provider_error', httpStatus: code };
     }
+    return { sent: true };
   } catch (err) {
     Logger.log('TextBee SMS failed for order ' + orderId + ': ' + err.message);
+    return { sent: false, reason: 'request_failed' };
   }
 }
 
 function sendOrderReceivedSms_(contact, orderId) {
-  sendTextBeeSms_(contact,
-    'Jueh Tailoring: We received your order ' + orderId +
-    '. Keep this ID to check your order status. We will text you when it is ready.',
+  var normalizedContact = normalizeContact_(contact);
+  var trackUrl = buildCustomerTrackUrl_(orderId, normalizedContact);
+  return sendTextBeeSms_(normalizedContact,
+    'Jueh Tailoring: We received your order. Order ID: ' + orderId +
+    '. Phone used: ' + normalizedContact +
+    '. Track your order and message us: ' + trackUrl,
     orderId);
 }
 
-function sendDoneSms_(contact, name, orderId) {
-  sendTextBeeSms_(contact,
-    'Hi ' + name + '! Your Jueh Tailoring order (' + orderId +
-    ') is ready for pick-up. Questions? Message us on FB. Thank you!',
+function sendOrderStatusSms_(contact, orderId, status) {
+  var normalizedContact = normalizeContact_(contact);
+  var label = String(status || '').trim();
+  var detail = label === 'Ongoing'
+    ? 'Your order is now in production.'
+    : label === 'Done'
+      ? 'Your order is complete. Contact the shop to arrange pickup.'
+      : 'Your order status has been updated.';
+  var trackUrl = buildCustomerTrackUrl_(orderId, normalizedContact);
+  return sendTextBeeSms_(normalizedContact,
+    'Jueh Tailoring: ' + detail +
+    ' Order ID: ' + orderId +
+    '. Phone used: ' + normalizedContact +
+    '. Status: ' + label +
+    '. Track and message us: ' + trackUrl,
     orderId);
 }
-
 function mimeMatchesBytes_(bytes, mimeType) {
   function b(i) { return bytes[i] & 255; }
   if (mimeType === 'application/pdf') return bytes.length >= 5 && b(0) === 37 && b(1) === 80 && b(2) === 68 && b(3) === 70 && b(4) === 45;
@@ -462,9 +478,19 @@ function handleRequest_(p, method) {
     } catch (emailErr) {
       Logger.log('Order email enqueue warning for ' + orderId + ': ' + emailErr.message);
     }
+    var smsNotification = { sent: false, reason: 'not_a_phone_contact' };
+    if (!isEmailContact_(storedContact)) {
+      try {
+        smsNotification = sendOrderReceivedSms_(storedContact, orderId);
+      } catch (smsErr) {
+        Logger.log('Order SMS notification warning for ' + orderId + ': ' + smsErr.message);
+        smsNotification = { sent: false, reason: 'request_failed' };
+      }
+    }
     return jsonOut_({
       status: 'ok', orderId: orderId, uploadToken: uploadToken,
-      emailNotifications: emailNotifications
+      emailNotifications: emailNotifications,
+      smsNotification: smsNotification
     });
   }
 
@@ -729,6 +755,7 @@ function handleRequest_(p, method) {
       // Queue an email only when the status actually changes. The queue worker
       // sends it separately so MailApp latency cannot affect this response.
       var emailNotification = { queued: false, reason: 'status_unchanged' };
+      var smsNotification = { sent: false, reason: 'status_unchanged' };
       if (hasStatus && finalStatus !== previousStatus) {
         try {
           emailNotification = queueOrderStatusEmail_(
@@ -738,8 +765,20 @@ function handleRequest_(p, method) {
           Logger.log('Status email enqueue warning for ' + targetId + ': ' + emailErr.message);
           emailNotification = { queued: false, reason: 'queue_error' };
         }
+        if (!isEmailContact_(d[m][3])) {
+          try {
+            smsNotification = sendOrderStatusSms_(d[m][3], targetId, finalStatus);
+          } catch (smsErr) {
+            Logger.log('Status SMS notification warning for ' + targetId + ': ' + smsErr.message);
+            smsNotification = { sent: false, reason: 'request_failed' };
+          }
+        }
       }
-      return jsonOut_({ status: 'ok', emailNotification: emailNotification });
+      return jsonOut_({
+        status: 'ok',
+        emailNotification: emailNotification,
+        smsNotification: smsNotification
+      });
     }
     return errorOut_('Order not found.');
   }
