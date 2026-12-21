@@ -36,6 +36,11 @@ function OrderBoard(options) {
 
   // One delegated listener handles every card, so re-rendering never loses it.
   const self = this;
+  this.listEl.addEventListener('input', function (event) {
+    if (!event.target.matches('.payment-total, .payment-amount')) return;
+    const card = event.target.closest('.order');
+    if (card) self.updatePaymentPreview(card);
+  });
   this.listEl.addEventListener('click', function (event) {
     const btn = event.target.closest('[data-act]');
     const card = btn && btn.closest('.order');
@@ -203,10 +208,10 @@ OrderBoard.prototype.renderCard = function (order, index) {
       '<section class="payment-editor" aria-label="Payment tracking">' +
         '<h3>Payment tracking</h3>' +
         '<div class="payment-summary">' +
-          '<span>Total: ' + escapeHtml(formatMoney(order['Agreed Total'])) + '</span>' +
-          '<span>Paid: ' + escapeHtml(formatMoney(order['Amount Paid'])) + '</span>' +
-          '<span>Balance: ' + escapeHtml(formatMoney(Math.max(0, (Number(order['Agreed Total']) || 0) - (Number(order['Amount Paid']) || 0)))) + '</span>' +
-          '<strong>' + escapeHtml(order['Payment Status'] || 'Unpaid') + '</strong>' +
+          '<span class="payment-total-summary">Total: ' + escapeHtml(formatMoney(order['Agreed Total'])) + '</span>' +
+          '<span class="payment-paid-summary">Paid after save: ' + escapeHtml(formatMoney(order['Amount Paid'])) + '</span>' +
+          '<span class="payment-balance-summary">Balance after save: ' + escapeHtml(formatMoney(Math.max(0, (Number(order['Agreed Total']) || 0) - (Number(order['Amount Paid']) || 0)))) + '</span>' +
+          '<strong class="payment-status-summary">' + escapeHtml(order['Payment Status'] || 'Unpaid') + '</strong>' +
         '</div>' +
         '<div class="payment-fields">' +
           '<label>Agreed total (PHP)<input class="payment-total" type="number" min="0.01" max="10000000" step="0.01" value="' + (Number(order['Agreed Total']) || '') + '" placeholder="e.g. 2500"></label>' +
@@ -316,6 +321,39 @@ OrderBoard.prototype.saveOrder = function (button) {
     });
 };
 
+OrderBoard.prototype.updatePaymentPreview = function (card) {
+  if (!card) return;
+  var orderId = card.dataset.orderId;
+  var order = this.allOrders.find(function (item) { return orderKey(item) === orderId; });
+  var totalInput = card.querySelector('.payment-total');
+  var amountInput = card.querySelector('.payment-amount');
+  var totalLabel = card.querySelector('.payment-total-summary');
+  var paidLabel = card.querySelector('.payment-paid-summary');
+  var balanceLabel = card.querySelector('.payment-balance-summary');
+  var statusLabel = card.querySelector('.payment-status-summary');
+  if (!totalInput || !amountInput || !totalLabel || !paidLabel || !balanceLabel || !statusLabel) return;
+
+  var total = Number(totalInput.value);
+  var paidBefore = Number(order && order['Amount Paid']) || 0;
+  var draftAmount = amountInput.value.trim() === '' ? 0 : Number(amountInput.value);
+  if (!Number.isFinite(total) || total < 0) total = 0;
+  if (!Number.isFinite(draftAmount) || draftAmount < 0) draftAmount = 0;
+
+  var paidAfter = Math.round((paidBefore + draftAmount) * 100) / 100;
+  var balance = Math.round((total - paidAfter) * 100) / 100;
+  var overBy = Math.max(0, -balance);
+  var state = total <= 0 ? 'No quote saved' :
+    overBy > 0 ? 'Exceeds balance' :
+      balance <= 0 ? 'Paid' : paidAfter > 0 ? 'Partially paid' : 'Unpaid';
+
+  totalLabel.textContent = 'Total: ' + formatMoney(total);
+  paidLabel.textContent = 'Paid after save: ' + formatMoney(paidAfter);
+  balanceLabel.textContent = overBy > 0
+    ? 'Over by: ' + formatMoney(overBy)
+    : 'Balance after save: ' + formatMoney(balance);
+  statusLabel.textContent = state;
+};
+
 OrderBoard.prototype.recordPayment = function (card) {
   var self = this;
   var orderId = card.dataset.orderId;
@@ -328,8 +366,15 @@ OrderBoard.prototype.recordPayment = function (card) {
   var feedback = card.querySelector('.payment-feedback');
   var total = Number(totalInput.value);
   var amount = amountInput.value.trim() === '' ? 0 : Number(amountInput.value);
+  var savedPaid = Number(order && order['Amount Paid']) || 0;
   if (!totalInput.value || !Number.isFinite(total) || total <= 0) { feedback.textContent = 'Enter the agreed total price first.'; totalInput.focus(); return; }
   if (!Number.isFinite(amount) || amount < 0) { feedback.textContent = 'Enter a valid payment amount, or leave it blank to save only the quotation.'; amountInput.focus(); return; }
+  if (Math.round((savedPaid + amount) * 100) > Math.round(total * 100)) {
+    feedback.textContent = 'Payment exceeds the remaining balance of ' + formatMoney(Math.max(0, total - savedPaid)) + '. Check the recorded payment total before saving.';
+    amountInput.focus();
+    this.updatePaymentPreview(card);
+    return;
+  }
   if (button.disabled) return;
   button.disabled = true;
   button.textContent = 'Recording…';
@@ -354,14 +399,16 @@ OrderBoard.prototype.recordPayment = function (card) {
       order['Payment Status'] = res.paymentStatus;
       order['Payment Method'] = methodInput.value;
     }
+    self.updatePaymentPreview(card);
     card.querySelector('.payment-summary').innerHTML =
-      '<span>Total: ' + escapeHtml(formatMoney(res.total)) + '</span>' +
-      '<span>Paid: ' + escapeHtml(formatMoney(res.paid)) + '</span>' +
-      '<span>Balance: ' + escapeHtml(formatMoney(res.balance)) + '</span>' +
-      '<strong>' + escapeHtml(res.paymentStatus) + '</strong>';
+      '<span class="payment-total-summary">Total: ' + escapeHtml(formatMoney(res.total)) + '</span>' +
+      '<span class="payment-paid-summary">Paid after save: ' + escapeHtml(formatMoney(res.paid)) + '</span>' +
+      '<span class="payment-balance-summary">Balance after save: ' + escapeHtml(formatMoney(res.balance)) + '</span>' +
+      '<strong class="payment-status-summary">' + escapeHtml(res.paymentStatus) + '</strong>';
     amountInput.value = '';
     referenceInput.value = '';
     feedback.textContent = amount > 0 ? 'Payment recorded. Verify the entry in the PaymentHistory sheet.' : 'Quotation saved. No payment has been recorded.';
+    if (typeof window.jtUpdateOwnerOverview === 'function') window.jtUpdateOwnerOverview(self.allOrders);
     self.loadPaymentHistory(card);
   }).catch(function () {
     button.disabled = false;
