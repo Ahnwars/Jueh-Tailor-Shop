@@ -497,22 +497,31 @@ function setupOrderForm() {
   let siteOpen = true;
   let submitting = false;
 
-  // Check once on load so the banner shows immediately if orders are paused.
-  callApi('getSiteStatus', {})
-    .then(function (res) {
-      if (res && res.status === 'ok' && res.open === false) {
-        markClosed();
-      }
-    })
-    .catch(function () {
-      /* if the status check fails, just let people try to submit */
-    });
+  // Load availability immediately, then refresh while the page remains open.
+  refreshSiteStatus();
+  const siteStatusPoll = window.setInterval(refreshSiteStatus, 30000);
+
+  function refreshSiteStatus() {
+    return callApi('getSiteStatus', {})
+      .then(function (res) {
+        if (res && res.status === 'ok') applySiteStatus(res.open !== false);
+      })
+      .catch(function () {
+        // The new-order endpoint enforces the setting server-side as well.
+      });
+  }
+
+  function applySiteStatus(isOpen) {
+    siteOpen = isOpen !== false;
+    closedBanner.classList.toggle('show', !siteOpen);
+    if (!submitting) {
+      submitBtn.disabled = !siteOpen;
+      submitBtn.textContent = siteOpen ? 'Send Order Request' : 'Orders Paused';
+    }
+  }
 
   function markClosed() {
-    siteOpen = false;
-    closedBanner.classList.add('show');
-    submitBtn.disabled = true;
-    submitBtn.textContent = 'Orders Paused';
+    applySiteStatus(false);
   }
 
   function setFieldError(id, text) {
@@ -661,13 +670,14 @@ function setupOrderForm() {
     // while the customer was filling out the form.
     callApi('getSiteStatus', {})
       .then(function (statusRes) {
-        if (statusRes && statusRes.status === 'ok' && statusRes.open === false) {
+        if (statusRes && statusRes.status === 'ok') {
+          applySiteStatus(statusRes.open !== false);
+        }
+        if (!siteOpen) {
           submitting = false;
-          submitBtn.disabled = false;
-          submitBtn.textContent = 'Send Order Request';
+          applySiteStatus(false);
           message.className = 'form-message error show';
-          message.textContent = 'Ordering was just closed. Please try again later.';
-          markClosed();
+          message.textContent = 'Ordering is currently paused. Please try again later.';
           return;
         }
         submitOrder(payload, rosterResult.rows);
