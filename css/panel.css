@@ -962,3 +962,41 @@ main { padding: clamp(28px, 5vw, 58px) 0 84px; }
 @media (max-width: 560px) {
   .payment-fields { grid-template-columns: 1fr; }
 }
+
+
+/* ── Private Order ID recovery request ── */
+.recovery-guidance {
+  margin: 0 0 18px;
+  padding: 12px 14px;
+  border-left: 2px solid var(--amber);
+  background: var(--page);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.65;
+}
+.recovery-contact-note {
+  margin: 14px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+  text-align: center;
+}
+.recovery-contact-note a {
+  color: var(--focus);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.recovery-feedback {
+  display: none;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--page);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.recovery-feedback.show { display: block; }
+#recovery-form .error-text { text-align: left; }
