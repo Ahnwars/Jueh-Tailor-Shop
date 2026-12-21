@@ -518,10 +518,9 @@ function handleRequest_(p, method) {
     var recoveryName = safeText_(recoveryNameRaw, 100);
     var originalContact = originalContactRaw ? normalizeContact_(originalContactRaw) : '';
     var replyContact = normalizeContact_(replyContactRaw);
-    var orderDetailsHint = safeText_(p.orderDetails, 250).replace(/[\\r\\n]+/g, ' ');
-    var approximateDateHint = safeText_(p.approximateDate, 50).replace(/[\\r\\n]+/g, ' ');
-    var cooldownValue = recoveryName.toLowerCase() + '|' + originalContact + '|' + replyContact;
-    if (!publicRequestCooldown_('order_recovery_request', cooldownValue, 60)) {
+    var orderDetailsHint = safeText_(p.orderDetails, 250).replace(/[\r\n]+/g, ' ');
+    var approximateDateHint = safeText_(p.approximateDate, 50).replace(/[\r\n]+/g, ' ');
+    if (!publicRequestCooldown_('order_recovery_request', replyContact, 60)) {
       return errorOut_('A recovery request was submitted recently. Please wait a minute before trying again.');
     }
 
