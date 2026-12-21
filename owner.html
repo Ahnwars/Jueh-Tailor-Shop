@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Orders — Jueh Tailoring</title>
+<title>Owner Dashboard — Jueh Tailoring</title>
 <meta name="robots" content="noindex">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15,56 +15,158 @@
 
 <header class="site-header">
   <div class="header-inner">
-    <h1 class="page-title">Jueh Tailoring — Orders</h1>
+    <h1 class="page-title">Jueh Tailoring <span class="owner-header-divider">/</span> Owner Dashboard</h1>
     <button class="logout hidden" id="logout-btn">Log out</button>
   </div>
 </header>
 
-<main>
+<main class="owner-page">
   <div class="wide">
 
     <div class="narrow" id="gate" style="padding:0">
       <div class="card">
+        <p class="owner-eyebrow">Private management</p>
         <h2>Owner Access</h2>
-        <p class="intro">Enter your passcode to view and manage orders.</p>
+        <p class="intro">Enter your passcode to view business performance and manage orders.</p>
         <div class="field">
           <label for="passcode">Passcode</label>
-          <input type="password" id="passcode" autocomplete="current-password" placeholder="••••••">
+          <input type="password" id="passcode" autocomplete="current-password" placeholder="Enter owner passcode">
         </div>
-        <button class="btn btn-primary btn-block" id="login-btn">Enter</button>
+        <button class="btn btn-primary btn-block" id="login-btn">Enter Dashboard</button>
         <div class="error-text" id="gate-error"></div>
       </div>
     </div>
 
-    <div id="dashboard" class="hidden">
-      <section class="site-control hidden" id="site-control" aria-label="Order availability">
-        <div>
-          <strong>Order Availability</strong>
-          <span id="site-status-desc">Loading current setting…</span>
+    <div id="dashboard" class="hidden owner-dashboard">
+      <aside class="owner-sidebar" aria-label="Dashboard navigation">
+        <div class="owner-sidebar-brand">
+          <span class="owner-brand-mark">J</span>
+          <span><strong>JUEH</strong><small>BUSINESS CONTROL</small></span>
         </div>
-        <div class="toggle-group">
-          <span id="toggle-label">Loading</span>
-          <input type="checkbox" class="switch" id="site-toggle" aria-label="Pause or resume new order submissions" disabled>
+        <nav class="owner-nav">
+          <a class="active" href="#owner-overview"><span>01</span> Overview</a>
+          <a href="#orders-section"><span>02</span> Orders</a>
+          <a href="#inbox"><span>03</span> Messages</a>
+          <a href="#site-control"><span>04</span> Order availability</a>
+        </nav>
+        <div class="owner-sidebar-footer">
+          <a href="index.html">View customer website</a>
+          <small>Manolo Fortich, Bukidnon</small>
         </div>
-      </section>
+      </aside>
 
-      <div id="inbox"></div>
+      <div class="owner-main">
+        <section class="owner-overview" id="owner-overview" aria-labelledby="overview-title">
+          <div class="owner-overview-heading">
+            <div>
+              <p class="owner-eyebrow">Business overview</p>
+              <h2 id="overview-title">Dashboard</h2>
+              <p class="owner-subtitle">A live snapshot of orders and payments recorded in the shop system.</p>
+            </div>
+            <div class="overview-updated">
+              <span>LAST UPDATED</span>
+              <strong id="overview-updated">Waiting for data</strong>
+            </div>
+          </div>
 
-      <div class="toolbar">
-        <label class="sr-only" for="search-box">Search orders</label>
-        <input type="search" id="search-box" placeholder="Search order ID, name, item…">
-        <label class="sr-only" for="status-filter">Filter orders by status</label>
-        <select id="status-filter">
-          <option value="">All statuses</option>
-          <option value="__unread">Unread messages</option>
-          <option value="New">New</option>
-          <option value="Ongoing">Ongoing</option>
-          <option value="Done">Done</option>
-        </select>
-        <span class="order-count" id="order-count"></span>
+          <div class="owner-metrics" aria-label="Business metrics">
+            <article class="owner-metric">
+              <span class="metric-label">Total orders</span>
+              <strong id="metric-total-orders">—</strong>
+              <small>All recorded requests</small>
+            </article>
+            <article class="owner-metric">
+              <span class="metric-label">Active orders</span>
+              <strong id="metric-active-orders">—</strong>
+              <small>New and in production</small>
+            </article>
+            <article class="owner-metric">
+              <span class="metric-label">Completed orders</span>
+              <strong id="metric-completed-orders">—</strong>
+              <small>Marked as done</small>
+            </article>
+            <article class="owner-metric owner-metric-finance">
+              <span class="metric-label">Payments recorded</span>
+              <strong id="metric-collected">—</strong>
+              <small>Cash and GCash entered by the shop</small>
+            </article>
+          </div>
+
+          <div class="owner-analytics-grid">
+            <article class="owner-panel owner-trend-panel">
+              <div class="owner-panel-heading">
+                <div><p class="owner-eyebrow">Order activity</p><h3>Orders received</h3></div>
+                <span class="owner-panel-period">LAST 7 DAYS</span>
+              </div>
+              <div class="owner-chart" id="orders-trend-chart" aria-label="Orders received during the last seven days"></div>
+              <p class="owner-panel-note">Counts are based on order creation dates in the Orders sheet.</p>
+            </article>
+
+            <article class="owner-panel owner-status-panel">
+              <div class="owner-panel-heading">
+                <div><p class="owner-eyebrow">Production pipeline</p><h3>Order status</h3></div>
+                <span class="owner-panel-period">ALL ORDERS</span>
+              </div>
+              <div id="status-breakdown" class="owner-status-breakdown"></div>
+            </article>
+
+            <article class="owner-panel owner-finance-panel">
+              <div class="owner-panel-heading">
+                <div><p class="owner-eyebrow">Payment tracking</p><h3>Recorded finances</h3></div>
+              </div>
+              <div class="owner-finance-line"><span>Agreed order value</span><strong id="finance-agreed">—</strong></div>
+              <div class="owner-finance-line"><span>Balance still due</span><strong id="finance-balance">—</strong></div>
+              <p class="owner-panel-note" id="finance-note">Only orders with a saved agreed total are included in these figures.</p>
+            </article>
+
+            <article class="owner-panel owner-recent-panel">
+              <div class="owner-panel-heading">
+                <div><p class="owner-eyebrow">Latest activity</p><h3>Recent orders</h3></div>
+                <a href="#orders-section" class="owner-text-link">View all</a>
+              </div>
+              <div id="recent-orders" class="owner-recent-orders">
+                <p class="owner-empty">Order information will appear here after login.</p>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <section class="site-control hidden" id="site-control" aria-label="Order availability">
+          <div>
+            <p class="owner-eyebrow">Customer website</p>
+            <strong>Order availability</strong>
+            <span id="site-status-desc">Loading current setting…</span>
+          </div>
+          <div class="toggle-group">
+            <span id="toggle-label">Loading</span>
+            <input type="checkbox" class="switch" id="site-toggle" aria-label="Pause or resume new order submissions" disabled>
+          </div>
+        </section>
+
+        <section id="inbox" class="owner-inbox-section" aria-label="Customer messages"></section>
+
+        <section id="orders-section" class="owner-orders-section">
+          <div class="owner-section-heading">
+            <div><p class="owner-eyebrow">Order management</p><h2>Orders</h2></div>
+            <p>Review customer requests, update status, manage payments and reply to customers.</p>
+          </div>
+          <div class="toolbar">
+            <label class="sr-only" for="search-box">Search orders</label>
+            <input type="search" id="search-box" placeholder="Search order ID, name, item…">
+            <label class="sr-only" for="status-filter">Filter orders by status</label>
+            <select id="status-filter">
+              <option value="">All statuses</option>
+              <option value="__unread">Unread messages</option>
+              <option value="New">New</option>
+              <option value="Ongoing">Ongoing</option>
+              <option value="Done">Done</option>
+            </select>
+            <span class="order-count" id="order-count"></span>
+          </div>
+          <div class="order-list" id="order-list"></div>
+          <div class="pager" id="pager"></div>
+        </section>
       </div>
-      <div class="order-list" id="order-list"></div>
-      <div class="pager" id="pager"></div>
     </div>
 
   </div>
