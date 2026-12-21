@@ -68,6 +68,7 @@ function formatMoney(value) {
 OrderBoard.prototype.setOrders = function (orders) {
   this.allOrders = orders || [];
   this.lastOrderRefresh = Date.now();
+  if (typeof window.jtUpdateOwnerOverview === 'function') window.jtUpdateOwnerOverview(this.allOrders);
   this.applyFilters();
   this.refreshUnread();
   this.startPolling();
@@ -517,6 +518,7 @@ OrderBoard.prototype.refreshOrders = function () {
       if (!res || res.status !== 'ok' || !Array.isArray(res.orders)) return false;
       self.allOrders = res.orders;
       self.lastOrderRefresh = Date.now();
+      if (typeof window.jtUpdateOwnerOverview === 'function') window.jtUpdateOwnerOverview(self.allOrders);
       self.applyFilters();
       self.currentPage = Math.min(page, Math.max(1, Math.ceil(self.filteredOrders.length / ORDERS_PER_PAGE)));
       self.render();
