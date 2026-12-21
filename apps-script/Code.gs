@@ -501,31 +501,110 @@ function handleRequest_(p, method) {
     return errorOut_('No matching order found. Check your Order ID and contact info.');
   }
 
-  if (action === 'recoverOrderId') {
-    var recoverName = safeText_(p.name, 100).toLowerCase();
-    var recoverContact = normalizeContact_(p.contact);
-    if (!recoverName || !recoverContact) return errorOut_('Enter both your name and contact.');
-    if (!publicRequestCooldown_('recover', recoverName + '|' + recoverContact, 15)) {
-      return errorOut_('Please wait before trying to recover an Order ID again.');
+  if (action === 'requestOrderRecovery') {
+    var recoveryNameRaw = String(p.name || '').trim();
+    var originalContactRaw = String(p.originalContact || '').trim();
+    var replyContactRaw = String(p.replyContact || '').trim();
+    if (!recoveryNameRaw || recoveryNameRaw.length > 100) {
+      return errorOut_('Enter the name used when placing the order (maximum 100 characters).');
     }
-    var rdata = getOrdersSheet_().getDataRange().getValues();
-    var matches = [];
-    // Sheets are append-ordered, so scan upward from the newest record.
-    for (var ri = rdata.length - 1; ri >= 1; ri--) {
-      var rrow = rdata[ri];
-      if (String(rrow[2] || '').trim().toLowerCase() === recoverName &&
-          normalizeContact_(rrow[3]) === recoverContact) {
-        matches.push({
-          orderId:   String(rrow[0] || ''),
-          itemType:  String(rrow[4] || ''),
-          timestamp: rrow[1] instanceof Date ? rrow[1].toISOString() : String(rrow[1] || ''),
-          status:    String(rrow[10] || 'New')
-        });
-        if (matches.length >= 5) break;
+    if (!replyContactRaw || !validContact_(replyContactRaw)) {
+      return errorOut_('Enter a valid phone number or email where the shop can reach you.');
+    }
+    if (originalContactRaw && !validContact_(originalContactRaw)) {
+      return errorOut_('The original phone number or email does not look valid. Leave it blank if you do not remember it.');
+    }
+
+    var recoveryName = safeText_(recoveryNameRaw, 100);
+    var originalContact = originalContactRaw ? normalizeContact_(originalContactRaw) : '';
+    var replyContact = normalizeContact_(replyContactRaw);
+    var orderDetailsHint = safeText_(p.orderDetails, 250).replace(/[\\r\\n]+/g, ' ');
+    var approximateDateHint = safeText_(p.approximateDate, 50).replace(/[\\r\\n]+/g, ' ');
+    var cooldownValue = recoveryName.toLowerCase() + '|' + originalContact + '|' + replyContact;
+    if (!publicRequestCooldown_('order_recovery_request', cooldownValue, 60)) {
+      return errorOut_('A recovery request was submitted recently. Please wait a minute before trying again.');
+    }
+
+    var requestId = 'REC-' +
+      Utilities.formatDate(new Date(), Session.getScriptTimeZone() || 'Asia/Manila', 'yyMMdd') +
+      '-' + Utilities.getUuid().replace(/-/g, '').substring(0, 8).toUpperCase();
+
+    var recoverySaved = false;
+    var recoveryLock = LockService.getScriptLock();
+    var recoveryLocked = false;
+    try {
+      recoveryLock.waitLock(10000);
+      recoveryLocked = true;
+      var recoverySS = SpreadsheetApp.getActiveSpreadsheet();
+      var recoverySheet = recoverySS.getSheetByName('OrderRecoveryRequests');
+      var recoveryHeaders = [
+        'Request ID', 'Submitted At', 'Customer Name', 'Original Contact',
+        'Reply Contact', 'Order Details', 'Approximate Order Date', 'Status'
+      ];
+      if (!recoverySheet) {
+        recoverySheet = recoverySS.insertSheet('OrderRecoveryRequests');
+        recoverySheet.appendRow(recoveryHeaders);
+        recoverySheet.setFrozenRows(1);
+      } else if (recoverySheet.getLastRow() === 0) {
+        recoverySheet.appendRow(recoveryHeaders);
+        recoverySheet.setFrozenRows(1);
+      } else {
+        var existingRecoveryHeaders = recoverySheet.getRange(1, 1, 1, recoveryHeaders.length).getDisplayValues()[0];
+        for (var rh = 0; rh < recoveryHeaders.length; rh++) {
+          if (String(existingRecoveryHeaders[rh] || '').trim() !== recoveryHeaders[rh]) {
+            throw new Error('OrderRecoveryRequests sheet has unexpected headers. Review it before accepting requests.');
+          }
+        }
+      }
+      var nextRecoveryRow = recoverySheet.getLastRow() + 1;
+      recoverySheet.getRange(nextRecoveryRow, 4, 1, 2).setNumberFormat('@');
+      recoverySheet.appendRow([
+        requestId, new Date(), recoveryName, originalContact,
+        replyContact, orderDetailsHint, approximateDateHint, 'Pending'
+      ]);
+      recoverySaved = true;
+    } catch (recoveryErr) {
+      Logger.log('Order recovery request save failed: ' + recoveryErr.message);
+      return errorOut_('Your request could not be saved. Please contact the shop directly.');
+    } finally {
+      if (recoveryLocked) {
+        try { recoveryLock.releaseLock(); } catch (ignoreRecoveryLock) {}
       }
     }
-    if (!matches.length) return errorOut_('No orders found for that name and contact.');
-    return jsonOut_({ status: 'ok', orders: matches });
+
+    // The private sheet is the system of record. Email is a best-effort alert
+    // to the owner and must never undo a successfully saved recovery request.
+    if (recoverySaved) {
+      try {
+        var recoveryOwnerEmail = getOwnerNotifyEmail_();
+        if (recoveryOwnerEmail) {
+          var recoveryBody =
+            'A customer submitted an Order ID recovery request.\\n\\n' +
+            'Reference: ' + requestId + '\\n' +
+            'Name used when ordering: ' + recoveryName + '\\n' +
+            'Original contact (if remembered): ' + (originalContact || 'Not provided') + '\\n' +
+            'Reply contact: ' + replyContact + '\\n' +
+            'Order details: ' + (orderDetailsHint || 'Not provided') + '\\n' +
+            'Approximate order date: ' + (approximateDateHint || 'Not provided') + '\\n\\n' +
+            'Review the OrderRecoveryRequests sheet and compare the information with the Orders sheet. ' +
+            'Do not disclose an Order ID based only on this request. Verify through the original contact on the order or other reliable details first.';
+          queueEmailBestEffort_(
+            recoveryOwnerEmail,
+            'Order ID recovery request: ' + requestId,
+            recoveryBody,
+            'order-recovery-request:' + requestId
+          );
+        }
+      } catch (recoveryEmailErr) {
+        Logger.log('Order recovery notification warning for ' + requestId + ': ' + recoveryEmailErr.message);
+      }
+    }
+
+    return jsonOut_({
+      status: 'ok',
+      requestId: requestId,
+      message: 'Your recovery request has been submitted for review.'
+    });
   }
 
   if (action === 'getOrders') {
