@@ -37,6 +37,17 @@
     </div>
 
     <div id="dashboard" class="hidden">
+      <section class="site-control hidden" id="site-control" aria-label="Order availability">
+        <div>
+          <strong>Order Availability</strong>
+          <span id="site-status-desc">Loading current setting…</span>
+        </div>
+        <div class="toggle-group">
+          <span id="toggle-label">Loading</span>
+          <input type="checkbox" class="switch" id="site-toggle" aria-label="Pause or resume new order submissions" disabled>
+        </div>
+      </section>
+
       <div id="inbox"></div>
 
       <div class="toolbar">
