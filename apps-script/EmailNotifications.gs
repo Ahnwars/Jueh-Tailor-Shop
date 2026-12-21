@@ -13,7 +13,8 @@
 var EMAIL_QUEUE_SHEET = 'EmailQueue';
 var EMAIL_QUEUE_HEADERS = [
   'QueueID', 'DedupeKey', 'CreatedAt', 'To', 'Subject', 'Body',
-  'Status', 'Attempts', 'NextAttemptAt', 'LastError', 'LastAttemptAt', 'SentAt'
+  'Status', 'Attempts', 'NextAttemptAt', 'LastError', 'LastAttemptAt', 'SentAt',
+  'HtmlBody'
 ];
 var EMAIL_QUEUE_MAX_ATTEMPTS = 4;
 var EMAIL_QUEUE_STALE_MS = 20 * 60 * 1000;
@@ -33,6 +34,69 @@ var JT_SHOP_PHONE_DISPLAY_ = '0917-103-3957';
 var JT_SHOP_EMAIL_ = 'juehtailoring@gmail.com';
 var JT_SHOP_FACEBOOK_URL_ = 'https://www.facebook.com/profile.php?id=100090775430928';
 var JT_SHOP_ADDRESS_ = 'Purok-Centro, Tankulan, Manolo Fortich, Bukidnon';
+
+function buildCustomerTrackUrl_(orderId, contact) {
+  return JT_TRACK_ORDER_URL_ +
+    '?orderId=' + encodeURIComponent(String(orderId || '')) +
+    '&contact=' + encodeURIComponent(normalizeContact_(contact));
+}
+
+function emailHtmlEscape_(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function customerContactLabel_(contact) {
+  return isEmailContact_(contact) ? 'Email used' : 'Phone used';
+}
+
+function customerEmailHtml_(name, sentence, orderId, contact, status, shopNote) {
+  var safeName = emailHtmlEscape_(name || 'Customer');
+  var safeOrderId = emailHtmlEscape_(orderId);
+  var safeContact = emailHtmlEscape_(normalizeContact_(contact));
+  var statusLine = status ? '<br><b>Status:</b> ' + emailHtmlEscape_(status) : '';
+  var safeNote = String(shopNote || '').trim();
+  var noteHtml = safeNote
+    ? '<p><b>Note from Jueh Tailoring:</b><br>' + emailHtmlEscape_(safeNote).replace(/\n/g, '<br>') + '</p>'
+    : '';
+  var trackUrl = emailHtmlEscape_(buildCustomerTrackUrl_(orderId, contact));
+  return '<div style="font-family:Arial,sans-serif;color:#242424;line-height:1.6;max-width:620px">' +
+    '<p>Hello ' + safeName + ',</p>' +
+    '<p>' + emailHtmlEscape_(sentence) + '</p>' +
+    '<p><b>Order ID:</b> ' + safeOrderId +
+    '<br><b>' + customerContactLabel_(contact) + ':</b> ' + safeContact +
+    statusLine + '</p>' +
+    noteHtml +
+    '<p>You can check your order or message us using the link below. Your Order ID and contact are already filled in:</p>' +
+    '<p><a href="' + trackUrl + '">Track My Order</a></p>' +
+    '<p>You can use this page to:</p>' +
+    '<ol><li>Check your order\'s current status</li>' +
+    '<li>See any notes left by the shop</li>' +
+    '<li>Send us a message and read replies</li></ol>' +
+    '<p>If you need help, contact us at <b>' + JT_SHOP_PHONE_DISPLAY_ + '</b> or message us on <a href="' + JT_SHOP_FACEBOOK_URL_ + '">Facebook</a>.</p>' +
+    '<p>Thank you for choosing Jueh Tailoring!<br>— Jueh Tailoring, Manolo Fortich, Bukidnon</p>' +
+    '</div>';
+}
+
+function customerEmailText_(name, sentence, orderId, contact, status, shopNote) {
+  var text = 'Hello ' + String(name || 'Customer') + '\n\n' +
+    sentence + '\n\n' +
+    'Order ID: ' + orderId + '\n' +
+    customerContactLabel_(contact) + ': ' + normalizeContact_(contact) + '\n';
+  if (status) text += 'Status: ' + status + '\n';
+  if (shopNote) text += '\nNote from Jueh Tailoring: ' + shopNote + '\n';
+  text += '\nYou can check your order or message us using the link below. Your Order ID and contact are already filled in:\n' +
+    buildCustomerTrackUrl_(orderId, contact) + '\n\n' +
+    'You can use this page to check your order status, see shop notes, and send or read messages.\n\n' +
+    'If you need help, contact us at ' + JT_SHOP_PHONE_DISPLAY_ +
+    ' or message us on Facebook: ' + JT_SHOP_FACEBOOK_URL_ + '\n\n' +
+    'Thank you for choosing Jueh Tailoring!\n— Jueh Tailoring, Manolo Fortich, Bukidnon';
+  return text;
+}
 
 function customerEmailFooter_(orderId) {
   var orderLine = orderId ? 'Order ID: ' + String(orderId) + '\n' : '';
@@ -87,15 +151,22 @@ function getEmailQueueSheet_() {
     return sheet;
   }
 
+  // Existing installations have the original 12-column queue. Add HtmlBody
+  // at the end without changing or discarding any queued email rows.
   var width = sheet.getLastColumn();
-  if (width < EMAIL_QUEUE_HEADERS.length) {
-    throw new Error('EmailQueue sheet is missing required columns.');
-  }
-  var header = sheet.getRange(1, 1, 1, EMAIL_QUEUE_HEADERS.length).getDisplayValues()[0];
-  for (var i = 0; i < EMAIL_QUEUE_HEADERS.length; i++) {
+  var headerWidth = Math.max(width, EMAIL_QUEUE_HEADERS.length);
+  var header = sheet.getRange(1, 1, 1, headerWidth).getDisplayValues()[0];
+  for (var i = 0; i < EMAIL_QUEUE_HEADERS.length - 1; i++) {
     if (String(header[i] || '').trim() !== EMAIL_QUEUE_HEADERS[i]) {
       throw new Error('EmailQueue sheet has an unexpected header at column ' + (i + 1) + '. Do not overwrite its data; review the sheet first.');
     }
+  }
+  var htmlHeader = String(header[EMAIL_QUEUE_HEADERS.length - 1] || '').trim();
+  if (htmlHeader && htmlHeader !== 'HtmlBody') {
+    throw new Error('EmailQueue column M is already in use. Review it before adding HtmlBody.');
+  }
+  if (htmlHeader !== 'HtmlBody') {
+    sheet.getRange(1, EMAIL_QUEUE_HEADERS.length).setValue('HtmlBody');
   }
   return sheet;
 }
@@ -104,7 +175,7 @@ function getEmailQueueSheet_() {
  * Adds one email to the queue. Dedupe keys prevent the same business event
  * from creating multiple queued emails. No MailApp call occurs here.
  */
-function queueEmail_(to, subject, body, dedupeKey) {
+function queueEmail_(to, subject, body, dedupeKey, htmlBody) {
   var recipient = String(to || '').trim();
   var key = String(dedupeKey || '').trim().slice(0, 180);
   var storedKey = safeText_(key, 180);
@@ -130,8 +201,9 @@ function queueEmail_(to, subject, body, dedupeKey) {
 
     sheet.appendRow([
       Utilities.getUuid(), storedKey, new Date(), safeText_(recipient, 150),
-      safeText_(String(subject || 'Jueh Tailoring update').replace(/[\r\n]+/g, ' '), 180),
-      safeText_(body || '', 10000), 'Pending', 0, new Date(), '', '', ''
+      safeText_(String(subject || 'Jueh Tailoring update').replace(/[\\r\\n]+/g, ' '), 180),
+      safeText_(body || '', 10000), 'Pending', 0, new Date(), '', '', '',
+      String(htmlBody || '').slice(0, 20000)
     ]);
     return { queued: true, alreadyQueued: false, status: 'Pending' };
   } catch (err) {
@@ -145,8 +217,8 @@ function queueEmail_(to, subject, body, dedupeKey) {
 }
 
 /** Queue failures are logged, never allowed to reverse an already-saved order/message. */
-function queueEmailBestEffort_(to, subject, body, dedupeKey) {
-  try { return queueEmail_(to, subject, body, dedupeKey); }
+function queueEmailBestEffort_(to, subject, body, dedupeKey, htmlBody) {
+  try { return queueEmail_(to, subject, body, dedupeKey, htmlBody); }
   catch (err) {
     Logger.log('Email enqueue warning: ' + (err && err.message ? err.message : err));
     return { queued: false, reason: 'queue_error' };
@@ -158,18 +230,19 @@ function queueOrderCreatedEmails_(order) {
   var orderId = String(order.orderId || '');
   var itemType = String(order.itemType || 'custom order');
   var quantity = String(order.quantity || '');
+  var contact = normalizeContact_(order.contact);
   var customer = { queued: false, reason: 'no_email' };
   var owner = { queued: false, reason: 'no_owner_email' };
+  var sentence = 'We have received your order request for ' + itemType +
+    ' (quantity: ' + quantity + '). Our team will review the details and contact you to confirm the design, pricing and production schedule.';
 
-  if (isEmailContact_(order.contact)) {
+  if (isEmailContact_(contact)) {
     customer = queueEmailBestEffort_(
-      order.contact,
+      contact,
       'We received your Jueh Tailoring order (' + orderId + ')',
-      'Hi ' + name + ',\n\n' +
-        'We have received your order request for ' + itemType + ' (quantity: ' + quantity + ').\n\n' +
-        'Your Order ID is ' + orderId + '. Keep this ID and use the Track Order link below to check updates. Our team will contact you if we need more details.' +
-        customerEmailFooter_(orderId),
-      'order-received:' + orderId
+      customerEmailText_(name, sentence, orderId, contact, 'New', ''),
+      'order-received:' + orderId,
+      customerEmailHtml_(name, sentence, orderId, contact, 'New', '')
     );
   }
 
@@ -181,7 +254,7 @@ function queueOrderCreatedEmails_(order) {
       'A new order was submitted.\n\n' +
         'Order ID: ' + orderId + '\n' +
         'Customer: ' + name + '\n' +
-        'Contact: ' + String(order.contact || '') + '\n' +
+        'Contact: ' + contact + '\n' +
         'Item: ' + itemType + '\n' +
         'Quantity: ' + quantity + '\n\n' +
         'Open the owner/admin board to review the order.',
@@ -202,10 +275,10 @@ function queueOrderStatusEmail_(contact, name, orderId, status, ownerNote) {
 
   if (label === 'Ongoing') {
     headline = 'Your order is now in progress';
-    detail = 'Our team has started working on your order.';
+    detail = 'Your order has been accepted and is now in production.';
   } else if (label === 'Done') {
     headline = 'Your order is ready for pickup';
-    detail = 'Your Jueh Tailoring order is complete. Please contact the shop to arrange pickup.';
+    detail = 'Your order has been marked complete. Please contact the shop to arrange pickup or handover.';
   } else if (label === 'New') {
     headline = 'Your order status has been updated';
     detail = 'Your order is currently marked as New.';
@@ -214,17 +287,16 @@ function queueOrderStatusEmail_(contact, name, orderId, status, ownerNote) {
   }
 
   var note = String(ownerNote || '').trim();
-  var body = 'Hi ' + displayName + ',\n\n' + detail + '\n\n' +
-    'Order ID: ' + order + '\n' +
-    'Current status: ' + label + '\n' +
-    (note ? '\nShop note: ' + note + '\n' : '') +
-    customerEmailFooter_(order);
+  var normalizedContact = normalizeContact_(contact);
+  var body = customerEmailText_(displayName, detail, order, normalizedContact, label, note);
+  var htmlBody = customerEmailHtml_(displayName, detail, order, normalizedContact, label, note);
 
   return queueEmailBestEffort_(
-    contact,
+    normalizedContact,
     headline + ' (' + order + ')',
     body,
-    'order-status:' + order + ':' + label + ':' + Utilities.getUuid()
+    'order-status:' + order + ':' + label + ':' + Utilities.getUuid(),
+    htmlBody
   );
 }
 
@@ -250,12 +322,14 @@ function processEmailQueue() {
     if (!job) return;
 
     try {
-      MailApp.sendEmail({
+      var emailOptions = {
         to: job.to,
         subject: job.subject,
         body: job.body,
         name: 'Jueh Tailoring'
-      });
+      };
+      if (job.htmlBody) emailOptions.htmlBody = job.htmlBody;
+      MailApp.sendEmail(emailOptions);
       finishEmailQueueJob_(job.rowNumber, 'Sent', '', new Date());
     } catch (err) {
       var message = String(err && err.message ? err.message : err).slice(0, 500);
@@ -306,6 +380,7 @@ function claimNextEmail_() {
         to: String(row[3] || ''),
         subject: String(row[4] || ''),
         body: String(row[5] || ''),
+        htmlBody: String(row[12] || ''),
         attempts: attempts
       };
     }
