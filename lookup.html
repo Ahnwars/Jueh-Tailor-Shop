@@ -40,20 +40,36 @@
       <button type="button" class="forgot-toggle" id="forgot-toggle">Forgot your Order ID?</button>
 
       <div class="card hidden" id="recover-card" style="margin-top:14px">
-        <p class="intro">Enter the name and contact you used when ordering — we'll find your Order ID(s).</p>
-        <div class="field">
-          <label for="recover-name">Full Name</label>
-          <input type="text" id="recover-name" autocomplete="off">
-          <div class="error-text" id="recover-name-error"></div>
+        <p class="intro">Send a request to the shop so it can help locate your Order ID.</p>
+        <div class="recovery-guidance">
+          Your order details will not appear on this page. The shop will compare your information with its records and verify the request before sharing an Order ID. Do not enter payment details or passwords here.
         </div>
-        <div class="field">
-          <label for="recover-contact">Phone or email used at order</label>
-          <input type="text" id="recover-contact" autocomplete="off">
-          <div class="error-text" id="recover-contact-error"></div>
-        </div>
-        <button class="btn btn-dark btn-block" id="recover-btn">Find My Orders</button>
-        <div class="error-text" id="recover-error"></div>
-        <div class="recover-results hidden" id="recover-results"></div>
+        <form id="recovery-form" novalidate>
+          <div class="field">
+            <label for="recover-name">Full name used when ordering <span class="required">*</span></label>
+            <input type="text" id="recover-name" maxlength="100" autocomplete="name" required>
+          </div>
+          <div class="field">
+            <label for="recover-contact">Original phone number or email <span class="label-note">(if remembered)</span></label>
+            <input type="text" id="recover-contact" maxlength="150" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="recover-reply-contact">Best phone number or email to reach you <span class="required">*</span></label>
+            <input type="text" id="recover-reply-contact" maxlength="150" autocomplete="email" required>
+          </div>
+          <div class="field">
+            <label for="recover-order-details">What did you order? <span class="label-note">(optional)</span></label>
+            <input type="text" id="recover-order-details" maxlength="250" placeholder="e.g. 12 basketball jerseys">
+          </div>
+          <div class="field">
+            <label for="recover-approx-date">Approximate order date <span class="label-note">(optional)</span></label>
+            <input type="text" id="recover-approx-date" maxlength="50" placeholder="e.g. October 2026">
+          </div>
+          <button class="btn btn-dark btn-block" id="recover-btn" type="submit">Send Recovery Request</button>
+          <div class="error-text" id="recover-error" role="alert"></div>
+          <div class="recovery-feedback" id="recover-feedback" aria-live="polite"></div>
+        </form>
+        <p class="recovery-contact-note">You can also contact the shop through its <a href="https://www.facebook.com/profile.php?id=100090775430928" target="_blank" rel="noopener">official Facebook page</a>.</p>
       </div>
 
       <div class="lookup-result" id="result">
