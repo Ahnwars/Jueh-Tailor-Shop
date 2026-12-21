@@ -669,19 +669,35 @@ function handleRequest_(p, method) {
       var orderSheet = getOrdersSheet_();
       var orderData = orderSheet.getDataRange().getValues();
       var orderRow = -1;
-      var totalCol = ORDER_HEADERS.indexOf('Agreed Total') + 1;
-      var methodCol = ORDER_HEADERS.indexOf('Payment Method') + 1;
-      var paidCol = ORDER_HEADERS.indexOf('Amount Paid') + 1;
-      var statusCol = ORDER_HEADERS.indexOf('Payment Status') + 1;
+      var sheetHeaders = (orderData[0] || []).map(function (header) { return String(header || '').trim(); });
+      var orderIdCol = sheetHeaders.indexOf('OrderID');
+      var totalCol = sheetHeaders.indexOf('Agreed Total') + 1;
+      var methodCol = sheetHeaders.indexOf('Payment Method') + 1;
+      var paidCol = sheetHeaders.indexOf('Amount Paid') + 1;
+      var statusCol = sheetHeaders.indexOf('Payment Status') + 1;
+      if (orderIdCol < 0 || totalCol < 1 || methodCol < 1 || paidCol < 1 || statusCol < 1) {
+        return errorOut_('Payment columns are missing from the Orders sheet. Refresh the sheet headers before recording a payment.');
+      }
       for (var pi = 1; pi < orderData.length; pi++) {
-        if (String(orderData[pi][0]) === targetId) { orderRow = pi + 1; break; }
+        if (String(orderData[pi][orderIdCol]) === targetId) { orderRow = pi + 1; break; }
       }
       if (orderRow < 0) return errorOut_('Order not found.');
       var previousTotal = Number(orderData[orderRow - 1][totalCol - 1]) || 0;
       var paidBefore = Number(orderData[orderRow - 1][paidCol - 1]) || 0;
-      var currentTotal = total || previousTotal;
-      if (currentTotal < paidBefore) return errorOut_('The agreed total cannot be lower than the amount already paid.');
-      if (paidBefore + amount > currentTotal + 0.001) return errorOut_('Payment exceeds the remaining balance.');
+      var currentTotalCents = Math.round((total || previousTotal) * 100);
+      var paidBeforeCents = Math.round(paidBefore * 100);
+      var amountCents = Math.round(amount * 100);
+      if (currentTotalCents < paidBeforeCents) {
+        return errorOut_('The agreed total cannot be lower than the amount already paid (' +
+          (paidBeforeCents / 100).toFixed(2) + ').');
+      }
+      if (paidBeforeCents + amountCents > currentTotalCents) {
+        var remainingCents = Math.max(0, currentTotalCents - paidBeforeCents);
+        return errorOut_('Payment exceeds the remaining balance. Remaining balance: PHP ' +
+          (remainingCents / 100).toFixed(2) + '. Already recorded as paid: PHP ' +
+          (paidBeforeCents / 100).toFixed(2) + '.');
+      }
+      var currentTotal = currentTotalCents / 100;
       var paymentSheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(PAYMENT_SHEET);
       if (!paymentSheet) {
         paymentSheet = SpreadsheetApp.getActiveSpreadsheet().insertSheet(PAYMENT_SHEET);
@@ -689,8 +705,8 @@ function handleRequest_(p, method) {
         paymentSheet.setFrozenRows(1);
       }
       if (amount > 0) paymentSheet.appendRow([new Date(), targetId, amount, method, reference, isAdmin_(p.passcode) ? 'Admin' : 'Owner']);
-      var paidAfter = Math.round((paidBefore + amount) * 100) / 100;
-      var balance = Math.max(0, Math.round((currentTotal - paidAfter) * 100) / 100);
+      var paidAfter = (paidBeforeCents + amountCents) / 100;
+      var balance = Math.max(0, (currentTotalCents - paidBeforeCents - amountCents) / 100);
       var paymentStatus = balance <= 0 ? 'Paid' : paidAfter > 0 ? 'Partially paid' : 'Unpaid';
       orderSheet.getRange(orderRow, totalCol).setValue(currentTotal);
       if (amount > 0) orderSheet.getRange(orderRow, methodCol).setValue(method);
