@@ -36,6 +36,13 @@ An owner email alert is queued when `OWNER_NOTIFY_EMAIL` is configured. The requ
 ## Email queue
 The email queue is separate from order submission. Pending and Retry are waiting; Sent means MailApp accepted the send request, not that the customer read it; Failed requires manual follow-up. Review the EmailQueue sheet regularly.
 
+## Customer email and SMS notifications
+- Email orders submitted with an email address receive an HTML confirmation containing the Order ID, the email address used, and a tracking link that pre-fills both tracking fields.
+- Email status updates use the same link and include the current status. The `EmailQueue` sheet adds an `HtmlBody` column automatically when the updated email script first accesses it; existing queued rows are preserved.
+- Orders submitted with a Philippine mobile number use TextBee for receipt and status-update SMS messages. This works only when `TEXTBEE_API_KEY` is configured in Apps Script Script Properties. `TEXTBEE_DEVICE_ID` is optional when the TextBee account does not require it.
+- The tracking link contains the Order ID and customer contact in its query parameters so the tracking page can prefill both fields. Treat the link as personal information and do not post or forward it publicly.
+- An HTTP success from TextBee or a Sent state in EmailQueue means the provider accepted the send request; it does not prove that the customer read or received the message.
+
 ## Daily checklist
 - Review new requests and unanswered messages.
 - Confirm price, design, sizes, deadline and payment arrangements before production.
