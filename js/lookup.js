@@ -21,11 +21,15 @@ document.addEventListener('DOMContentLoaded', function () {
 
   var forgotToggle  = document.getElementById('forgot-toggle');
   var recoverCard   = document.getElementById('recover-card');
+  var recoveryForm  = document.getElementById('recovery-form');
   var recoverName   = document.getElementById('recover-name');
   var recoverContact = document.getElementById('recover-contact');
+  var recoverReplyContact = document.getElementById('recover-reply-contact');
+  var recoverOrderDetails = document.getElementById('recover-order-details');
+  var recoverApproxDate = document.getElementById('recover-approx-date');
   var recoverBtn    = document.getElementById('recover-btn');
   var recoverError  = document.getElementById('recover-error');
-  var recoverResults = document.getElementById('recover-results');
+  var recoverFeedback = document.getElementById('recover-feedback');
 
   var lastOrderId = '';
   var lastContact = '';
@@ -269,90 +273,55 @@ document.addEventListener('DOMContentLoaded', function () {
     if (!hidden) recoverName.focus();
   });
 
-  /* ── Order ID recovery ── */
+  /* ── Order ID recovery request ── */
 
-  recoverBtn.addEventListener('click', function () {
-    var name    = recoverName.value.trim();
-    var contact = recoverContact.value.trim();
-
+  recoveryForm.addEventListener('submit', function (event) {
+    event.preventDefault();
     recoverError.textContent = '';
-    recoverResults.classList.add('hidden');
-    recoverResults.innerHTML = '';
+    recoverFeedback.textContent = '';
+    recoverFeedback.classList.remove('show');
 
-    var nameErr    = document.getElementById('recover-name-error');
-    var contactErr = document.getElementById('recover-contact-error');
-    if (nameErr)    nameErr.textContent = '';
-    if (contactErr) contactErr.textContent = '';
+    var name = recoverName.value.trim();
+    var originalContact = recoverContact.value.trim();
+    var replyContact = recoverReplyContact.value.trim();
 
-    var valid = true;
-    if (!name)    { if (nameErr)    nameErr.textContent    = 'Required.'; valid = false; }
-    if (!contact) { if (contactErr) contactErr.textContent = 'Required.'; valid = false; }
-    if (!valid) return;
+    if (!name || !replyContact) {
+      recoverError.textContent = 'Enter your name and a contact where the shop can reach you.';
+      return;
+    }
 
     recoverBtn.disabled = true;
-    recoverBtn.textContent = 'Searching…';
+    recoverBtn.textContent = 'Sending…';
 
-    var isEmail = contact.indexOf('@') !== -1;
-    var contactToSend = isEmail ? contact : contact.replace(/[\s\-().]/g, '');
-
-    callApi('recoverOrderId', { name: name, contact: contactToSend })
+    callApi('requestOrderRecovery', {
+      name: name,
+      originalContact: originalContact,
+      replyContact: replyContact,
+      orderDetails: recoverOrderDetails.value.trim(),
+      approximateDate: recoverApproxDate.value.trim()
+    })
       .then(function (res) {
         recoverBtn.disabled = false;
-        recoverBtn.textContent = 'Find My Orders';
+        recoverBtn.textContent = 'Send Recovery Request';
 
         if (!res || res.status !== 'ok') {
-          recoverError.textContent = (res && res.message) || 'No orders found.';
+          recoverError.textContent = (res && res.message) || 'The request could not be submitted. Please try again later.';
           return;
         }
 
-        var orders = res.orders || [];
-        if (!orders.length) {
-          recoverError.textContent = 'No orders found for that name and contact.';
-          return;
-        }
-
-        var html = '<p class="recover-hint">Click an order to fill in the form above:</p>';
-        orders.forEach(function (o) {
-          var statusClass = o.status === 'Ongoing' ? 'ongoing' : o.status === 'Done' ? 'done' : '';
-          html +=
-            '<div class="recover-row" role="button" tabindex="0" data-id="' + escapeHtml(o.orderId) + '" aria-label="Select order ' + escapeHtml(o.orderId) + '">' +
-              '<span class="recover-id">'   + escapeHtml(o.orderId)  + '</span>' +
-              '<span class="recover-item">' + escapeHtml(o.itemType) + '</span>' +
-              '<span class="recover-date">' + escapeHtml(formatDate(o.timestamp)) + '</span>' +
-              '<span class="badge ' + statusClass + '">' + escapeHtml(o.status) + '</span>' +
-            '</div>';
-        });
-
-        recoverResults.innerHTML = html;
-        recoverResults.classList.remove('hidden');
-
-        recoverResults.querySelectorAll('.recover-row').forEach(function (row) {
-          function selectRecoveredOrder() {
-            orderIdInput.value = row.dataset.id;
-            contactInput.value = contact;
-            recoverCard.classList.add('hidden');
-            forgotToggle.textContent = 'Forgot your Order ID?';
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-            setTimeout(runLookup, 200);
-          }
-          row.addEventListener('click', selectRecoveredOrder);
-          row.addEventListener('keydown', function (event) {
-            if (event.key === 'Enter' || event.key === ' ') {
-              event.preventDefault();
-              selectRecoveredOrder();
-            }
-          });
-        });
+        recoverFeedback.textContent =
+          'Your request has been submitted. Reference: ' + res.requestId +
+          '. The shop will review the details and verify the request before sharing an Order ID.';
+        recoverFeedback.classList.add('show');
+        recoveryForm.reset();
       })
       .catch(function () {
         recoverBtn.disabled = false;
-        recoverBtn.textContent = 'Find My Orders';
-        recoverError.textContent = 'Connection error. Try again.';
+        recoverBtn.textContent = 'Send Recovery Request';
+        recoverError.textContent =
+          'We could not confirm whether the request was submitted. Contact the shop and mention your name before sending another request.';
       });
   });
-
-  recoverName.addEventListener('keydown',    function (e) { if (e.key === 'Enter') recoverBtn.click(); });
-  recoverContact.addEventListener('keydown', function (e) { if (e.key === 'Enter') recoverBtn.click(); });
 
   /* ── auto-fill from URL params (redirect after order) ── */
 
