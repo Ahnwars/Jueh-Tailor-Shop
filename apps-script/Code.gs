@@ -786,7 +786,8 @@ function handleRequest_(p, method) {
   if (action === 'uploadFile') return processUpload_(p);
 
   if (action === 'setSiteStatus') {
-    if (!isAdmin_(p.passcode)) return errorOut_('Invalid passcode.');
+    // The shop owner and admin may both pause or resume new order submissions.
+    if (!isOwnerOrAdmin_(p.passcode)) return errorOut_('Invalid passcode.');
     if (p.open !== true && p.open !== false && p.open !== 'true' && p.open !== 'false') {
       return errorOut_('Invalid site status.');
     }
