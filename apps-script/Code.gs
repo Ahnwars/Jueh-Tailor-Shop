@@ -503,23 +503,51 @@ function handleRequest_(p, method) {
     if (!publicRequestCooldown_('lookup', lookupId + '|' + lookupContact, 3)) {
       return errorOut_('Please wait a few seconds before checking this order again.');
     }
-    var data = getOrdersSheet_().getDataRange().getValues();
-    for (var r = 1; r < data.length; r++) {
-      var row = data[r];
-      if (String(row[0]) === lookupId && normalizeContact_(row[3]) === lookupContact) {
+    var lookupSheetData = getOrdersSheet_().getDataRange().getValues();
+    var lookupHeaders = (lookupSheetData[0] || []).map(function (header) {
+      return String(header || '').trim();
+    });
+    var lookupCol = {
+      orderId: lookupHeaders.indexOf('OrderID'),
+      timestamp: lookupHeaders.indexOf('Timestamp'),
+      contact: lookupHeaders.indexOf('Contact'),
+      itemType: lookupHeaders.indexOf('Item Type'),
+      quantity: lookupHeaders.indexOf('Quantity'),
+      neededBy: lookupHeaders.indexOf('Needed By'),
+      status: lookupHeaders.indexOf('Status'),
+      ownerNote: lookupHeaders.indexOf('Owner Note'),
+      agreedTotal: lookupHeaders.indexOf('Agreed Total'),
+      amountPaid: lookupHeaders.indexOf('Amount Paid'),
+      paymentStatus: lookupHeaders.indexOf('Payment Status')
+    };
+    if (lookupCol.orderId < 0 || lookupCol.contact < 0 ||
+        lookupCol.agreedTotal < 0 || lookupCol.amountPaid < 0 ||
+        lookupCol.paymentStatus < 0) {
+      return errorOut_('The order sheet is missing required payment columns. Please check the Orders sheet headers.');
+    }
+    for (var r = 1; r < lookupSheetData.length; r++) {
+      var row = lookupSheetData[r];
+      if (String(row[lookupCol.orderId]) === lookupId &&
+          normalizeContact_(row[lookupCol.contact]) === lookupContact) {
+        var lookupTotal = Number(row[lookupCol.agreedTotal]) || 0;
+        var lookupPaid = Number(row[lookupCol.amountPaid]) || 0;
+        var lookupBalanceCents = Math.max(0, Math.round(lookupTotal * 100) - Math.round(lookupPaid * 100));
+        var lookupPaymentStatus = lookupTotal > 0
+          ? (lookupBalanceCents === 0 ? 'Paid' : (lookupPaid > 0 ? 'Partially paid' : 'Unpaid'))
+          : 'Quotation pending';
         return jsonOut_({
           status: 'ok',
           order: {
-            'OrderID': String(row[0] || ''),
-            'Timestamp': row[1] instanceof Date ? row[1].toISOString() : row[1],
-            'Item Type': row[4] || '',
-            'Quantity': row[5] || '',
-            'Needed By': row[8] || '',
-            'Status': row[10] || 'New',
-            'Owner Note': row[11] || '',
-            'Agreed Total': Number(row[14]) || 0,
-            'Amount Paid': Number(row[16]) || 0,
-            'Payment Status': String(row[17] || 'Unpaid')
+            'OrderID': String(row[lookupCol.orderId] || ''),
+            'Timestamp': row[lookupCol.timestamp] instanceof Date ? row[lookupCol.timestamp].toISOString() : row[lookupCol.timestamp],
+            'Item Type': row[lookupCol.itemType] || '',
+            'Quantity': row[lookupCol.quantity] || '',
+            'Needed By': row[lookupCol.neededBy] || '',
+            'Status': row[lookupCol.status] || 'New',
+            'Owner Note': row[lookupCol.ownerNote] || '',
+            'Agreed Total': lookupTotal,
+            'Amount Paid': lookupPaid,
+            'Payment Status': lookupPaymentStatus
           }
         });
       }
