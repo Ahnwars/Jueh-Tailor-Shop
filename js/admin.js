@@ -9,9 +9,6 @@
  * out with the owner passcode, since that's what the backend expects.
  */
 
-const OWNER_PASSCODE = 'OWNER';
-const ADMIN_PASSCODE = 'ADMIN';
-
 document.addEventListener('DOMContentLoaded', function () {
   const gate = document.getElementById('gate');
   const dashboard = document.getElementById('dashboard');
@@ -23,6 +20,8 @@ document.addEventListener('DOMContentLoaded', function () {
   let apiPasscode = ''; // passcode sent with getOrders / updateOrder
   let siteOpen = true;
   let toggling = false;
+  let inactivityTimer = null;
+  const INACTIVITY_LIMIT_MS = 15 * 60 * 1000;
 
   const board = new OrderBoard({
     listEl: document.getElementById('order-list'),
@@ -37,7 +36,6 @@ document.addEventListener('DOMContentLoaded', function () {
   setupLogins();
   setupSiteToggle();
   setupLogout();
-  restoreSession();
 
   /* ---------- Tabs ---------- */
 
@@ -93,8 +91,6 @@ document.addEventListener('DOMContentLoaded', function () {
 
         isAdmin = false;
         apiPasscode = passcode;
-        sessionStorage.setItem('adminGatePasscode', passcode);
-        sessionStorage.setItem('adminGateRole', '0');
         enterDashboard(res.orders || []);
       })
       .catch(function () {
@@ -109,30 +105,25 @@ document.addEventListener('DOMContentLoaded', function () {
       gateError.textContent = 'Enter your passcode.';
       return;
     }
-    if (passcode !== ADMIN_PASSCODE) {
-      gateError.textContent = 'Invalid passcode.';
-      return;
-    }
 
     button.disabled = true;
     button.textContent = 'Checking…';
 
-    // The admin passcode is only checked locally; orders are still fetched
-    // with the owner passcode because that's what the backend accepts.
-    callApi('getOrders', { passcode: OWNER_PASSCODE })
+    // The backend accepts either OWNER_PASSCODE or ADMIN_PASSCODE for
+    // getOrders, so the real admin passcode the user typed works here too.
+    // It's then reused for setSiteStatus, which requires the real admin one.
+    callApi('getOrders', { passcode: passcode })
       .then(function (res) {
         button.disabled = false;
         button.textContent = 'Enter as Admin';
 
         if (res.status !== 'ok') {
-          gateError.textContent = res.message || 'Could not load orders.';
+          gateError.textContent = res.message || 'Invalid passcode.';
           return;
         }
 
         isAdmin = true;
-        apiPasscode = OWNER_PASSCODE;
-        sessionStorage.setItem('adminGatePasscode', ADMIN_PASSCODE);
-        sessionStorage.setItem('adminGateRole', '1');
+        apiPasscode = passcode;
         enterDashboard(res.orders || []);
       })
       .catch(function () {
@@ -140,6 +131,34 @@ document.addEventListener('DOMContentLoaded', function () {
         button.textContent = 'Enter as Admin';
         gateError.textContent = 'Connection error. Try again.';
       });
+  }
+
+  function clearInactivityTimer() {
+    if (inactivityTimer) window.clearTimeout(inactivityTimer);
+    inactivityTimer = null;
+  }
+
+  function resetInactivityTimer() {
+    clearInactivityTimer();
+    if (!apiPasscode) return;
+    inactivityTimer = window.setTimeout(function () {
+      logout('You were logged out after 15 minutes of inactivity. Sign in again to protect customer information.');
+    }, INACTIVITY_LIMIT_MS);
+  }
+
+  function logout(message) {
+    clearInactivityTimer();
+    sessionStorage.removeItem('adminGatePasscode');
+    sessionStorage.removeItem('adminGateRole');
+    isAdmin = false;
+    apiPasscode = '';
+    dashboard.classList.add('hidden');
+    gate.classList.remove('hidden');
+    logoutBtn.classList.add('hidden');
+    siteControl.classList.add('hidden');
+    document.getElementById('owner-passcode').value = '';
+    document.getElementById('admin-passcode').value = '';
+    gateError.textContent = message || '';
   }
 
   function enterDashboard(orders) {
@@ -153,6 +172,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     board.setOrders(orders);
+    resetInactivityTimer();
   }
 
   /* ---------- Site open/closed toggle ---------- */
@@ -177,7 +197,7 @@ document.addEventListener('DOMContentLoaded', function () {
       toggling = true;
       document.getElementById('site-status-desc').textContent = 'Updating…';
 
-      callApi('setSiteStatus', { passcode: ADMIN_PASSCODE, open: wantsOpen ? 'true' : 'false' })
+      callApi('setSiteStatus', { passcode: apiPasscode, open: wantsOpen ? 'true' : 'false' })
         .then(function (res) {
           toggling = false;
           if (res && res.status === 'ok') {
@@ -221,32 +241,28 @@ document.addEventListener('DOMContentLoaded', function () {
   /* ---------- Logout + session restore ---------- */
 
   function setupLogout() {
-    logoutBtn.addEventListener('click', function () {
-      sessionStorage.removeItem('adminGatePasscode');
-      sessionStorage.removeItem('adminGateRole');
-      isAdmin = false;
-      apiPasscode = '';
-      dashboard.classList.add('hidden');
-      gate.classList.remove('hidden');
-      logoutBtn.classList.add('hidden');
-      document.getElementById('owner-passcode').value = '';
-      document.getElementById('admin-passcode').value = '';
-      gateError.textContent = '';
+    logoutBtn.addEventListener('click', function () { logout('You have been logged out.'); });
+    ['pointerdown', 'keydown', 'touchstart', 'scroll'].forEach(function (eventName) {
+      document.addEventListener(eventName, resetInactivityTimer, { passive: true });
+    });
+    let hiddenAt = 0;
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) {
+        hiddenAt = Date.now();
+        clearInactivityTimer();
+      } else if (hiddenAt) {
+        const awayFor = Date.now() - hiddenAt;
+        hiddenAt = 0;
+        if (awayFor >= INACTIVITY_LIMIT_MS) {
+          logout('You were logged out after being away for 15 minutes. Sign in again to protect customer information.');
+        } else {
+          resetInactivityTimer();
+        }
+      }
     });
   }
 
-  function restoreSession() {
-    const storedPasscode = sessionStorage.getItem('adminGatePasscode');
-    const storedRole = sessionStorage.getItem('adminGateRole');
-    if (!storedPasscode) return;
-
-    isAdmin = storedRole === '1';
-    apiPasscode = isAdmin ? OWNER_PASSCODE : storedPasscode;
-
-    callApi('getOrders', { passcode: apiPasscode })
-      .then(function (res) {
-        if (res.status === 'ok') enterDashboard(res.orders || []);
-      })
-      .catch(function () {});
-  }
+  // Require a fresh passcode after every page load. Do not persist the secret in browser storage.
+  sessionStorage.removeItem('adminGatePasscode');
+  sessionStorage.removeItem('adminGateRole');
 });

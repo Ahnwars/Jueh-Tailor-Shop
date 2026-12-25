@@ -109,3 +109,22 @@ main {
 .policy-footer a:hover {
   color: #fff;
 }
+
+/* JUEH TAILORING EDITORIAL REDESIGN — policy */
+main { padding: clamp(34px, 5vw, 64px) 0 88px; }
+.doc { max-width: 780px; }
+.doc h1 { margin-bottom: 8px; font-size: clamp(36px, 5vw, 52px); }
+.updated { font-family: var(--font-mono); font-size: 10px; letter-spacing: .04em; }
+.contents { border-radius: 2px; background: var(--surface); }
+.contents h2 { font-family: var(--font-mono); font-size: 10px; letter-spacing: .1em; }
+.contents a, .doc a { color: var(--amber); text-decoration: underline; text-underline-offset: 3px; }
+.doc-section { margin-bottom: 52px; }
+.doc-section h2 {
+  border-bottom: 1px solid var(--border);
+  font-size: 30px;
+  font-weight: 400;
+}
+.doc-section h3 { font-size: 19px; font-weight: 400; }
+.doc-section p, .doc-section li { max-width: 68ch; line-height: 1.8; }
+.callout { border-left: 2px solid var(--amber); border-radius: 0; background: #F0F1EC; }
+.policy-footer { background: var(--text); color: #C1C7C0; }

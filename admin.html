@@ -7,7 +7,7 @@
 <meta name="robots" content="noindex">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Manrope:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/base.css">
 <link rel="stylesheet" href="css/panel.css">
 </head>
@@ -65,14 +65,19 @@
         </div>
         <div class="toggle-group">
           <span id="toggle-label">—</span>
-          <input type="checkbox" class="switch" id="site-toggle">
+          <input type="checkbox" class="switch" id="site-toggle" aria-label="Open or close order submissions">
         </div>
       </div>
 
+      <div id="inbox"></div>
+
       <div class="toolbar">
+        <label class="sr-only" for="search-box">Search orders</label>
         <input type="search" id="search-box" placeholder="Search order ID, name, item…">
+        <label class="sr-only" for="status-filter">Filter orders by status</label>
         <select id="status-filter">
           <option value="">All statuses</option>
+          <option value="__unread">Unread messages</option>
           <option value="New">New</option>
           <option value="Ongoing">Ongoing</option>
           <option value="Done">Done</option>
@@ -88,6 +93,7 @@
 
 <script src="js/common.js"></script>
 <script src="js/orders.js"></script>
+<script src="js/inbox.js"></script>
 <script src="js/admin.js"></script>
 </body>
 </html>

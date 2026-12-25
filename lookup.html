@@ -7,7 +7,7 @@
 <meta name="robots" content="noindex">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Manrope:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/base.css">
 <link rel="stylesheet" href="css/panel.css">
 </head>
@@ -37,12 +37,68 @@
       <button class="btn btn-primary btn-block" id="check-btn">Check Status</button>
       <div class="error-text" id="lookup-error"></div>
 
+      <button type="button" class="forgot-toggle" id="forgot-toggle">Forgot your Order ID?</button>
+
+      <div class="card hidden" id="recover-card" style="margin-top:14px">
+        <p class="intro">Send a request to the shop so it can help locate your Order ID.</p>
+        <div class="recovery-guidance">
+          Your order details will not appear on this page. The shop will compare your information with its records and verify the request before sharing an Order ID. Do not enter payment details or passwords here.
+        </div>
+        <form id="recovery-form" novalidate>
+          <div class="field">
+            <label for="recover-name">Full name used when ordering <span class="required">*</span></label>
+            <input type="text" id="recover-name" maxlength="100" autocomplete="name" required>
+          </div>
+          <div class="field">
+            <label for="recover-contact">Original phone number or email <span class="label-note">(if remembered)</span></label>
+            <input type="text" id="recover-contact" maxlength="150" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="recover-reply-contact">Best phone number or email to reach you <span class="required">*</span></label>
+            <input type="text" id="recover-reply-contact" maxlength="150" autocomplete="email" required>
+          </div>
+          <div class="field">
+            <label for="recover-order-details">What did you order? <span class="label-note">(optional)</span></label>
+            <input type="text" id="recover-order-details" maxlength="250" placeholder="e.g. 12 basketball jerseys">
+          </div>
+          <div class="field">
+            <label for="recover-approx-date">Approximate order date <span class="label-note">(optional)</span></label>
+            <input type="text" id="recover-approx-date" maxlength="50" placeholder="e.g. October 2026">
+          </div>
+          <button class="btn btn-dark btn-block" id="recover-btn" type="submit">Send Recovery Request</button>
+          <div class="error-text" id="recover-error" role="alert"></div>
+          <div class="recovery-feedback" id="recover-feedback" aria-live="polite"></div>
+        </form>
+        <p class="recovery-contact-note">You can also contact the shop through its <a href="https://www.facebook.com/profile.php?id=100090775430928" target="_blank" rel="noopener">official Facebook page</a>.</p>
+      </div>
+
       <div class="lookup-result" id="result">
         <div id="badge-wrap"></div>
+        <p class="status-explainer" id="status-explainer" aria-live="polite"></p>
         <dl class="detail-grid" id="detail-grid"></dl>
+        <section class="customer-payment" id="customer-payment" aria-label="Payment summary">
+          <div class="payment-state hidden" id="payment-state" aria-live="polite">
+            <span class="payment-state-kicker">PAYMENT STATUS</span>
+            <strong id="payment-state-title"></strong>
+            <p id="payment-state-detail"></p>
+          </div>
+          <h3>Payment summary</h3>
+          <p id="payment-summary-text">Payment details will appear here after the shop confirms the quotation.</p>
+          <p class="payment-instructions">Accepted methods: GCash and cash. Contact the shop for payment instructions. Do not send money to an account that has not been confirmed by Jueh Tailoring.</p>
+        </section>
         <div class="note-box hidden" id="note-box">
           <span class="label">Note from Jueh Tailoring</span>
           <div id="note-text"></div>
+        </div>
+        <div class="chat chat-customer" id="chat">
+          <h3 class="chat-title">Message the shop</h3>
+          <p class="chat-sub">Questions about your order? Send us a message and we'll reply right here.</p>
+          <div class="chat-thread" id="chat-thread" aria-live="polite"></div>
+          <div class="chat-compose">
+            <textarea id="chat-input" rows="2" maxlength="1000" aria-label="Message about your order" placeholder="Type your message…"></textarea>
+            <button class="btn btn-primary" id="chat-send" type="button">Send</button>
+          </div>
+          <div class="error-text" id="chat-error"></div>
         </div>
         <div class="result-actions">
           <button class="btn btn-dark" id="copy-btn">Copy Order ID</button>

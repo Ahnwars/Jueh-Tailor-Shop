@@ -1,3 +1,7 @@
+function formatPaymentMoney(value) {
+  return '₱' + (Number(value) || 0).toLocaleString('en-PH', {minimumFractionDigits:2, maximumFractionDigits:2});
+}
+
 /*
  * lookup.js
  * Behaviour for lookup.html — order status check + Order ID recovery.
@@ -17,19 +21,167 @@ document.addEventListener('DOMContentLoaded', function () {
 
   var forgotToggle  = document.getElementById('forgot-toggle');
   var recoverCard   = document.getElementById('recover-card');
+  var recoveryForm  = document.getElementById('recovery-form');
   var recoverName   = document.getElementById('recover-name');
   var recoverContact = document.getElementById('recover-contact');
+  var recoverReplyContact = document.getElementById('recover-reply-contact');
+  var recoverOrderDetails = document.getElementById('recover-order-details');
+  var recoverApproxDate = document.getElementById('recover-approx-date');
   var recoverBtn    = document.getElementById('recover-btn');
   var recoverError  = document.getElementById('recover-error');
-  var recoverResults = document.getElementById('recover-results');
+  var recoverFeedback = document.getElementById('recover-feedback');
 
   var lastOrderId = '';
+  var lastContact = '';
+
+  var chatThread = document.getElementById('chat-thread');
+  var chatInput  = document.getElementById('chat-input');
+  var chatSend   = document.getElementById('chat-send');
+  var chatError  = document.getElementById('chat-error');
+  var chatTimer  = null;
+  var statusTimer = null;
+
+  /* ── messaging ── */
+
+  function loadChat() {
+    if (!lastOrderId) return;
+    callApi('customerGetMessages', { orderId: lastOrderId, contact: lastContact })
+      .then(function (res) {
+        if (!res || res.status !== 'ok') return;
+        var atBottom = !chatThread.dataset.loaded ||
+          chatThread.scrollHeight - chatThread.scrollTop - chatThread.clientHeight < 40;
+        chatThread.innerHTML = renderThread(res.messages, 'customer');
+        chatThread.dataset.loaded = '1';
+        if (atBottom) chatThread.scrollTop = chatThread.scrollHeight;
+      })
+      .catch(function () {});
+  }
+
+  function startChat() {
+    chatThread.innerHTML = '';
+    delete chatThread.dataset.loaded;
+    chatError.textContent = '';
+    loadChat();
+    clearInterval(chatTimer);
+    chatTimer = setInterval(function () {
+      if (!document.hidden) loadChat();
+    }, 20000);
+    clearInterval(statusTimer);
+    statusTimer = setInterval(function () {
+      if (!document.hidden) refreshOrderStatus();
+    }, 30000);
+  }
+
+  function refreshOrderStatus() {
+    if (!lastOrderId || !lastContact) return;
+    callApi('lookupOrder', { orderId: lastOrderId, contact: lastContact })
+      .then(function (res) {
+        if (!res || res.status !== 'ok' || lastOrderId !== res.order['OrderID']) return;
+        var status = res.order['Status'] || 'New';
+        var badgeClass = status === 'Ongoing' ? 'ongoing' : status === 'Done' ? 'done' : '';
+        badgeWrap.innerHTML = '<span class="badge ' + badgeClass + '">' + escapeHtml(status) + '</span>';
+        var statusExplainer = document.getElementById('status-explainer');
+        if (statusExplainer) statusExplainer.textContent = statusDescription(status);
+        if (res.order['Owner Note']) {
+          noteBox.classList.remove('hidden');
+          noteText.textContent = res.order['Owner Note'];
+        } else {
+          noteBox.classList.add('hidden');
+          noteText.textContent = '';
+        }
+        updateCustomerPayment(res.order);
+      })
+      .catch(function () {});
+  }
+
+  function sendChat() {
+    var text = chatInput.value.trim();
+    chatError.textContent = '';
+    if (!text || chatSend.disabled) return;
+
+    chatSend.disabled = true;
+    chatSend.textContent = 'Sending…';
+
+    callApi('customerSendMessage', { orderId: lastOrderId, contact: lastContact, text: text })
+      .then(function (res) {
+        chatSend.disabled = false;
+        chatSend.textContent = 'Send';
+        if (!res || res.status !== 'ok') {
+          chatError.textContent = (res && res.message) || 'Could not send your message.';
+          return;
+        }
+        chatInput.value = '';
+        loadChat();
+      })
+      .catch(function () {
+        chatSend.disabled = false;
+        chatSend.textContent = 'Send';
+        chatError.textContent = 'We could not confirm whether your message was sent. Check the conversation before sending it again.';
+      });
+  }
+
+  chatSend.addEventListener('click', sendChat);
+  chatInput.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); }
+  });
 
   /* ── helpers ── */
+
+  function statusDescription(status) {
+    if (status === 'New') return 'Your request has been received and is awaiting review or confirmation by the shop.';
+    if (status === 'Ongoing') return 'Your order has been accepted and is being worked on.';
+    if (status === 'Done') return 'The shop has marked this order complete. Contact the shop to arrange the agreed handover.';
+    return 'The shop has not provided a status description for this order yet.';
+  }
 
   function detailRow(label, value) {
     return '<div><dt class="label">' + escapeHtml(label) + '</dt>' +
            '<dd>' + escapeHtml(value || '—') + '</dd></div>';
+  }
+
+  function updateCustomerPayment(order) {
+    var stateBox = document.getElementById('payment-state');
+    var stateTitle = document.getElementById('payment-state-title');
+    var stateDetail = document.getElementById('payment-state-detail');
+    var summary = document.getElementById('payment-summary-text');
+    var totalCents = Math.max(0, Math.round((Number(order['Agreed Total']) || 0) * 100));
+    var paidCents = Math.max(0, Math.round((Number(order['Amount Paid']) || 0) * 100));
+    var balanceCents = Math.max(0, totalCents - paidCents);
+    var total = totalCents / 100;
+    var paid = paidCents / 100;
+    var balance = balanceCents / 100;
+    var status = String(order['Payment Status'] || 'Unpaid');
+
+    if (stateBox && stateTitle && stateDetail) {
+      stateBox.classList.remove('hidden', 'is-paid', 'is-partial', 'is-pending');
+      if (totalCents <= 0) {
+        stateBox.classList.add('is-pending');
+        stateTitle.textContent = 'Quotation pending';
+        stateDetail.textContent = 'The shop has not entered a confirmed quotation yet.';
+      } else if (balanceCents === 0 && paidCents >= totalCents) {
+        stateBox.classList.add('is-paid');
+        stateTitle.textContent = 'PAID IN FULL';
+        stateDetail.textContent = 'Jueh Tailoring has recorded the full agreed amount as paid.';
+      } else if (paidCents > 0) {
+        stateBox.classList.add('is-partial');
+        stateTitle.textContent = 'Partially paid';
+        stateDetail.textContent = 'Recorded payment: ' + formatPaymentMoney(paid) +
+          '. Remaining balance: ' + formatPaymentMoney(balance) + '.';
+      } else {
+        stateBox.classList.add('is-pending');
+        stateTitle.textContent = 'Awaiting payment';
+        stateDetail.textContent = 'No payment has been recorded yet. Contact the shop for payment instructions.';
+      }
+    }
+
+    if (summary) {
+      summary.textContent = totalCents > 0
+        ? 'Agreed total: ' + formatPaymentMoney(total) +
+          ' · Paid: ' + formatPaymentMoney(paid) +
+          ' · Balance: ' + formatPaymentMoney(balance) +
+          ' · Payment status: ' + status
+        : 'The shop has not entered a confirmed quotation yet. No payment is due through this website.';
+    }
   }
 
   /* ── main lookup ── */
@@ -64,16 +216,20 @@ document.addEventListener('DOMContentLoaded', function () {
 
         var order = res.order;
         lastOrderId = orderId;
+        lastContact = contactToSend;
 
         var status = order['Status'] || 'New';
         var badgeClass = status === 'Ongoing' ? 'ongoing' : status === 'Done' ? 'done' : '';
         badgeWrap.innerHTML = '<span class="badge ' + badgeClass + '">' + escapeHtml(status) + '</span>';
+        var statusExplainer = document.getElementById('status-explainer');
+        if (statusExplainer) statusExplainer.textContent = statusDescription(status);
 
         detailGrid.innerHTML =
           detailRow('Item',       order['Item Type']) +
           detailRow('Quantity',   String(order['Quantity'] || '—')) +
           detailRow('Ordered on', formatDate(order['Timestamp'])) +
-          detailRow('Needed by',  order['Needed By']);
+          detailRow('Needed by',  formatDay(order['Needed By']));
+        updateCustomerPayment(order);
 
         if (order['Owner Note']) {
           noteBox.classList.remove('hidden');
@@ -85,6 +241,7 @@ document.addEventListener('DOMContentLoaded', function () {
         copyBtn.textContent = 'Copy Order ID';
         copyBtn.classList.remove('copied');
         result.classList.add('show');
+        startChat();
       })
       .catch(function () {
         checkBtn.disabled = false;
@@ -123,9 +280,11 @@ document.addEventListener('DOMContentLoaded', function () {
       textarea.style.cssText = 'position:fixed;opacity:0';
       document.body.appendChild(textarea);
       textarea.select();
-      document.execCommand('copy');
+      var copied = false;
+      try { copied = document.execCommand('copy'); } catch (ignore) {}
       document.body.removeChild(textarea);
-      showCopied();
+      if (copied) showCopied();
+      else copyBtn.textContent = 'Copy failed — select ID manually';
     }
   });
 
@@ -137,91 +296,76 @@ document.addEventListener('DOMContentLoaded', function () {
     if (!hidden) recoverName.focus();
   });
 
-  /* ── Order ID recovery ── */
+  /* ── Order ID recovery request ── */
 
-  recoverBtn.addEventListener('click', function () {
-    var name    = recoverName.value.trim();
-    var contact = recoverContact.value.trim();
-
+  recoveryForm.addEventListener('submit', function (event) {
+    event.preventDefault();
     recoverError.textContent = '';
-    recoverResults.classList.add('hidden');
-    recoverResults.innerHTML = '';
+    recoverFeedback.textContent = '';
+    recoverFeedback.classList.remove('show');
 
-    var nameErr    = document.getElementById('recover-name-error');
-    var contactErr = document.getElementById('recover-contact-error');
-    if (nameErr)    nameErr.textContent = '';
-    if (contactErr) contactErr.textContent = '';
+    var name = recoverName.value.trim();
+    var originalContact = recoverContact.value.trim();
+    var replyContact = recoverReplyContact.value.trim();
 
-    var valid = true;
-    if (!name)    { if (nameErr)    nameErr.textContent    = 'Required.'; valid = false; }
-    if (!contact) { if (contactErr) contactErr.textContent = 'Required.'; valid = false; }
-    if (!valid) return;
+    if (!name || !replyContact) {
+      recoverError.textContent = 'Enter your name and a contact where the shop can reach you.';
+      return;
+    }
 
     recoverBtn.disabled = true;
-    recoverBtn.textContent = 'Searching…';
+    recoverBtn.textContent = 'Sending…';
 
-    var isEmail = contact.indexOf('@') !== -1;
-    var contactToSend = isEmail ? contact : contact.replace(/[\s\-().]/g, '');
-
-    callApi('recoverOrderId', { name: name, contact: contactToSend })
+    callApi('requestOrderRecovery', {
+      name: name,
+      originalContact: originalContact,
+      replyContact: replyContact,
+      orderDetails: recoverOrderDetails.value.trim(),
+      approximateDate: recoverApproxDate.value.trim()
+    })
       .then(function (res) {
         recoverBtn.disabled = false;
-        recoverBtn.textContent = 'Find My Orders';
+        recoverBtn.textContent = 'Send Recovery Request';
 
         if (!res || res.status !== 'ok') {
-          recoverError.textContent = (res && res.message) || 'No orders found.';
+          recoverError.textContent = (res && res.message) || 'The request could not be submitted. Please try again later.';
           return;
         }
 
-        var orders = res.orders || [];
-        if (!orders.length) {
-          recoverError.textContent = 'No orders found for that name and contact.';
-          return;
-        }
-
-        var html = '<p class="recover-hint">Click an order to fill in the form above:</p>';
-        orders.forEach(function (o) {
-          var statusClass = o.status === 'Ongoing' ? 'ongoing' : o.status === 'Done' ? 'done' : '';
-          html +=
-            '<div class="recover-row" data-id="' + escapeHtml(o.orderId) + '">' +
-              '<span class="recover-id">'   + escapeHtml(o.orderId)  + '</span>' +
-              '<span class="recover-item">' + escapeHtml(o.itemType) + '</span>' +
-              '<span class="recover-date">' + escapeHtml(formatDate(o.timestamp)) + '</span>' +
-              '<span class="badge ' + statusClass + '">' + escapeHtml(o.status) + '</span>' +
-            '</div>';
-        });
-
-        recoverResults.innerHTML = html;
-        recoverResults.classList.remove('hidden');
-
-        recoverResults.querySelectorAll('.recover-row').forEach(function (row) {
-          row.addEventListener('click', function () {
-            orderIdInput.value = row.dataset.id;
-            contactInput.value = contact;
-            recoverCard.classList.add('hidden');
-            forgotToggle.textContent = 'Forgot your Order ID?';
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-            setTimeout(runLookup, 200);
-          });
-        });
+        recoverFeedback.textContent =
+          'Your request has been submitted. Reference: ' + res.requestId +
+          '. The shop will review the details and verify the request before sharing an Order ID.';
+        recoverFeedback.classList.add('show');
+        recoveryForm.reset();
       })
       .catch(function () {
         recoverBtn.disabled = false;
-        recoverBtn.textContent = 'Find My Orders';
-        recoverError.textContent = 'Connection error. Try again.';
+        recoverBtn.textContent = 'Send Recovery Request';
+        recoverError.textContent =
+          'We could not confirm whether the request was submitted. Contact the shop and mention your name before sending another request.';
       });
   });
 
-  recoverName.addEventListener('keydown',    function (e) { if (e.key === 'Enter') recoverBtn.click(); });
-  recoverContact.addEventListener('keydown', function (e) { if (e.key === 'Enter') recoverBtn.click(); });
-
   /* ── auto-fill from URL params (redirect after order) ── */
 
-  var params           = new URLSearchParams(window.location.search);
-  var prefilledId      = params.get('orderId');
-  var prefilledContact = params.get('contact');
+  var pendingLookup = null;
+  try {
+    var storedLookup = sessionStorage.getItem('jt_pending_lookup');
+    if (storedLookup) {
+      pendingLookup = JSON.parse(storedLookup);
+      sessionStorage.removeItem('jt_pending_lookup');
+    }
+  } catch (ignore) {}
 
-  if (prefilledId)      orderIdInput.value = prefilledId;
+  // Support older links, then immediately remove contact details from the URL.
+  var params = new URLSearchParams(window.location.search);
+  var prefilledId = (pendingLookup && pendingLookup.orderId) || params.get('orderId');
+  var prefilledContact = (pendingLookup && pendingLookup.contact) || params.get('contact');
+  if (window.location.search) {
+    window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
+  }
+
+  if (prefilledId) orderIdInput.value = prefilledId;
   if (prefilledContact) contactInput.value = prefilledContact;
   if (prefilledId && prefilledContact) setTimeout(runLookup, 300);
 });

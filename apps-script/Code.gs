@@ -1,0 +1,932 @@
+/**
+ * Jueh Tailoring — hardened Google Apps Script backend.
+ * Configure Script Properties:
+ *   OWNER_PASSCODE (unique, long password, 20+ chars)
+ *   ADMIN_PASSCODE (different unique password, 20+ chars)
+ *   TEXTBEE_API_KEY (optional)
+ *   OWNER_NOTIFY_EMAIL (optional — where new-message alerts go)
+ *   OWNER_PHONE (optional — gets a text via TextBee on new messages)
+ *
+ * Deploy as Web app, execute as Me, who has access Anyone. Public actions are
+ * limited and validated; administrative operations require server-held secrets.
+ *
+ * This file also calls handleExtraAction_(), which lives in Messaging.gs
+ * (messaging, website chat, and the team roster).
+ */
+
+var ORDERS_SHEET = 'Orders';
+var SETTINGS_SHEET = 'Settings';
+var DESIGN_FOLDER_NAME = 'Jueh Tailoring — Design Files';
+var MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+var MAX_BASE64_LENGTH = 7000000;
+var ORDER_HEADERS = [
+  'OrderID', 'Timestamp', 'Name', 'Contact', 'Item Type', 'Quantity',
+  'Sizes', 'Design Details', 'Needed By', 'Budget Range', 'Status', 'Owner Note',
+  'Design File', 'Upload Token Hash', 'Agreed Total', 'Payment Method',
+  'Amount Paid', 'Payment Status'
+];
+var PAYMENT_SHEET = 'PaymentHistory';
+var PAYMENT_HEADERS = ['Timestamp', 'OrderID', 'Amount', 'Method', 'Reference', 'Recorded By'];
+var ALLOWED_STATUSES = ['New', 'Ongoing', 'Done'];
+var ALLOWED_MIME_TYPES = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+  'application/pdf': '.pdf'
+};
+
+function getOrdersSheet_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(ORDERS_SHEET);
+  if (!sheet) sheet = ss.insertSheet(ORDERS_SHEET);
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(ORDER_HEADERS);
+    sheet.hideColumns(14);
+    return sheet;
+  }
+  var lastColumn = Math.max(sheet.getLastColumn(), 1);
+  var headers = sheet.getRange(1, 1, 1, lastColumn).getValues()[0];
+  var requiredHeaders = ORDER_HEADERS;
+  requiredHeaders.forEach(function (header) {
+    if (headers.indexOf(header) === -1) {
+      var nextColumn = sheet.getLastColumn() + 1;
+      sheet.getRange(1, nextColumn).setValue(header);
+      headers.push(header);
+    }
+  });
+  sheet.hideColumns(14);
+  return sheet;
+}
+
+function getSettingsSheet_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(SETTINGS_SHEET);
+  if (!sheet) sheet = ss.insertSheet(SETTINGS_SHEET);
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(['Key', 'Value']);
+    sheet.appendRow(['SiteOpen', 'TRUE']);
+  }
+  return sheet;
+}
+
+// These return plain JS objects, not ContentService output — doGet/doPost
+// decide how to wrap the result (JSONP, iframe postMessage, or plain JSON).
+function jsonOut_(obj) {
+  return obj;
+}
+function errorOut_(message) {
+  return { status: 'error', message: message };
+}
+function getSecret_(key) {
+  return String(PropertiesService.getScriptProperties().getProperty(key) || '').trim();
+}
+function constantTimeEquals_(candidate, expected) {
+  candidate = String(candidate || '');
+  expected = String(expected || '');
+  if (!expected || candidate.length !== expected.length) return false;
+  var mismatch = 0;
+  for (var i = 0; i < expected.length; i++) {
+    mismatch |= candidate.charCodeAt(i) ^ expected.charCodeAt(i);
+  }
+  return mismatch === 0;
+}
+function isOwnerOrAdmin_(passcode) {
+  return constantTimeEquals_(passcode, getSecret_('OWNER_PASSCODE')) ||
+    constantTimeEquals_(passcode, getSecret_('ADMIN_PASSCODE'));
+}
+function isAdmin_(passcode) {
+  return constantTimeEquals_(passcode, getSecret_('ADMIN_PASSCODE'));
+}
+function makeOrderId_() {
+  var stamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone() || 'Asia/Manila', 'yyMMdd');
+  return 'JT-' + stamp + '-' + Utilities.getUuid().replace(/-/g, '').toUpperCase();
+}
+function makeUploadToken_() {
+  return Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+}
+function hashToken_(token) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(token || ''), Utilities.Charset.UTF_8)
+    .map(function (b) { return ('0' + ((b & 255).toString(16))).slice(-2); }).join('');
+}
+function rowToOrder_(headers, row) {
+  var order = {};
+  for (var j = 0; j < headers.length; j++) {
+    var value = row[j];
+    order[headers[j]] = value instanceof Date ? value.toISOString() : value;
+  }
+  delete order['Upload Token Hash'];
+  return order;
+}
+function safeText_(value, maxLength) {
+  var s = String(value == null ? '' : value)
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+    .trim().slice(0, maxLength);
+  if (/^[=+\-@]/.test(s)) s = "'" + s;
+  return s;
+}
+function normalizeContact_(raw) {
+  var s = String(raw || '').trim();
+  if (s.indexOf('@') !== -1) return s.toLowerCase();
+
+  var digits = s.replace(/\D/g, '');
+
+  // Canonical Philippine mobile format: 09XXXXXXXXX.
+  // Accept 09..., +639..., 639..., and the 10-digit 9XXXXXXXX form.
+  if (digits.length === 12 && digits.indexOf('639') === 0) {
+    return '0' + digits.slice(2);
+  }
+  if (digits.length === 10 && digits.charAt(0) === '9') {
+    return '0' + digits;
+  }
+  if (digits.length === 11 && digits.indexOf('09') === 0) {
+    return digits;
+  }
+
+  // Keep non-Philippine numbers comparable after punctuation is removed.
+  return digits;
+}
+function validContact_(raw) {
+  var s = String(raw || '').trim();
+  if (s.indexOf('@') !== -1) return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) && s.length <= 150;
+  var digits = s.replace(/\D/g, '');
+  return /^[+0-9\s().-]+$/.test(s) && digits.length >= 7 && digits.length <= 15;
+}
+function siteIsOpen_() {
+  var data = getSettingsSheet_().getDataRange().getValues();
+  var open = true;
+  for (var i = 1; i < data.length; i++) {
+    if (String(data[i][0]) === 'SiteOpen') open = String(data[i][1]).toUpperCase() === 'TRUE';
+  }
+  return open;
+}
+function setSiteOpen_(open) {
+  var sheet = getSettingsSheet_();
+  var data = sheet.getDataRange().getValues();
+  var found = false;
+  for (var i = 1; i < data.length; i++) {
+    if (String(data[i][0]) === 'SiteOpen') {
+      sheet.getRange(i + 1, 2).setValue(open ? 'TRUE' : 'FALSE');
+      found = true;
+    }
+  }
+  if (!found) sheet.appendRow(['SiteOpen', open ? 'TRUE' : 'FALSE']);
+}
+function getDesignFolder_() {
+  var folders = DriveApp.getFoldersByName(DESIGN_FOLDER_NAME);
+  var folder = folders.hasNext() ? folders.next() : DriveApp.createFolder(DESIGN_FOLDER_NAME);
+  folder.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.VIEW);
+  return folder;
+}
+
+/** Extracts a Drive file ID from a Drive URL and returns a thumbnail URL, or '' if not possible. */
+function driveThumbUrl_(driveUrl) {
+  if (!driveUrl) return '';
+  var match = String(driveUrl).match(/[-\w]{25,}/);
+  return match ? 'https://drive.google.com/thumbnail?id=' + match[0] + '&sz=w300' : '';
+}
+
+/** Run once manually after deployment to privatize files uploaded before this patch. */
+function lockDownDesignFiles() {
+  var folders = DriveApp.getFoldersByName(DESIGN_FOLDER_NAME);
+  if (!folders.hasNext()) return 'No design folder found.';
+  var folder = folders.next();
+  folder.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.VIEW);
+  var files = folder.getFiles();
+  var count = 0;
+  while (files.hasNext()) {
+    files.next().setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.VIEW);
+    count++;
+  }
+  return 'Made the folder private and updated ' + count + ' files.';
+}
+
+function normalizeSmsPhone_(contact) {
+  if (String(contact || '').indexOf('@') !== -1) return '';
+  var digits = String(contact || '').replace(/\D/g, '');
+  if (digits.indexOf('0') === 0 && digits.length === 11) {
+    digits = '63' + digits.slice(1);
+  } else if (digits.length === 10 && digits.charAt(0) === '9') {
+    digits = '63' + digits;
+  }
+  return /^639\d{9}$/.test(digits) ? '+' + digits : '';
+}
+
+function sendDoneEmail_(contact, name, orderId) {
+  return queueOrderStatusEmail_(contact, name, orderId, 'Done', '');
+}
+
+function sendTextBeeSms_(contact, message, orderId) {
+  var apiKey = getSecret_('TEXTBEE_API_KEY');
+  if (!apiKey) return { sent: false, reason: 'not_configured' };
+  var phone = normalizeSmsPhone_(contact);
+  if (!phone) return { sent: false, reason: 'invalid_phone' };
+  try {
+    var payload = { recipients: [phone], message: message };
+    var deviceId = getSecret_('TEXTBEE_DEVICE_ID');
+    if (deviceId) payload.deviceId = deviceId;
+    var response = UrlFetchApp.fetch('https://api.textbee.dev/api/v1/gateway/send-sms', {
+      method: 'post',
+      contentType: 'application/json',
+      headers: { 'x-api-key': apiKey },
+      payload: JSON.stringify(payload),
+      muteHttpExceptions: true
+    });
+    var code = response.getResponseCode();
+    if (code < 200 || code >= 300) {
+      Logger.log('TextBee SMS failed for order ' + orderId + '. HTTP ' + code);
+      return { sent: false, reason: 'provider_error', httpStatus: code };
+    }
+    return { sent: true };
+  } catch (err) {
+    Logger.log('TextBee SMS failed for order ' + orderId + ': ' + err.message);
+    return { sent: false, reason: 'request_failed' };
+  }
+}
+
+function sendOrderReceivedSms_(contact, orderId) {
+  var normalizedContact = normalizeContact_(contact);
+  var trackUrl = buildCustomerTrackUrl_(orderId, normalizedContact);
+  return sendTextBeeSms_(normalizedContact,
+    'Jueh Tailoring: We received your order. Order ID: ' + orderId +
+    '. Phone used: ' + normalizedContact +
+    '. Track your order and message us: ' + trackUrl,
+    orderId);
+}
+
+function sendOrderStatusSms_(contact, orderId, status) {
+  var normalizedContact = normalizeContact_(contact);
+  var label = String(status || '').trim();
+  var detail = label === 'Ongoing'
+    ? 'Your order is now in production.'
+    : label === 'Done'
+      ? 'Your order is complete. Contact the shop to arrange pickup.'
+      : 'Your order status has been updated.';
+  var trackUrl = buildCustomerTrackUrl_(orderId, normalizedContact);
+  return sendTextBeeSms_(normalizedContact,
+    'Jueh Tailoring: ' + detail +
+    ' Order ID: ' + orderId +
+    '. Phone used: ' + normalizedContact +
+    '. Status: ' + label +
+    '. Track and message us: ' + trackUrl,
+    orderId);
+}
+function mimeMatchesBytes_(bytes, mimeType) {
+  function b(i) { return bytes[i] & 255; }
+  if (mimeType === 'application/pdf') return bytes.length >= 5 && b(0) === 37 && b(1) === 80 && b(2) === 68 && b(3) === 70 && b(4) === 45;
+  if (mimeType === 'image/jpeg') return bytes.length >= 3 && b(0) === 255 && b(1) === 216 && b(2) === 255;
+  if (mimeType === 'image/png') return bytes.length >= 8 && b(0) === 137 && b(1) === 80 && b(2) === 78 && b(3) === 71 && b(4) === 13 && b(5) === 10 && b(6) === 26 && b(7) === 10;
+  if (mimeType === 'image/webp') return bytes.length >= 12 && b(0) === 82 && b(1) === 73 && b(2) === 70 && b(3) === 70 && b(8) === 87 && b(9) === 69 && b(10) === 66 && b(11) === 80;
+  return false;
+}
+
+function processUpload_(p) {
+  var lock = LockService.getScriptLock();
+  var locked = false;
+  try {
+    lock.waitLock(5000);
+    locked = true;
+    return processUploadLocked_(p);
+  } catch (err) {
+    Logger.log('Upload processing error: ' + err.message);
+    return errorOut_('Upload failed. Please try again.');
+  } finally {
+    if (locked) {
+      try { lock.releaseLock(); } catch (ignore) {}
+    }
+  }
+}
+function processUploadLocked_(p) {
+  var orderId = String(p.orderId || '').trim();
+  var token = String(p.uploadToken || '').trim();
+  var data64 = String(p.data || '').trim();
+  var mimeType = String(p.mimeType || '').toLowerCase().trim();
+  if (!orderId || !token || !data64) return errorOut_('Missing file, authorization token, or order ID.');
+  if (data64.length > MAX_BASE64_LENGTH) return errorOut_('File is too large. Maximum size is 5 MB.');
+  if (!Object.prototype.hasOwnProperty.call(ALLOWED_MIME_TYPES, mimeType)) {
+    return errorOut_('File type not allowed. Upload a JPG, PNG, WEBP, or PDF.');
+  }
+
+  var sheet = getOrdersSheet_();
+  var rows = sheet.getDataRange().getValues();
+  var rowNumber = -1;
+  for (var i = 1; i < rows.length; i++) {
+    if (String(rows[i][0]) === orderId) {
+      rowNumber = i + 1;
+      if (!rows[i][13] || !constantTimeEquals_(hashToken_(token), String(rows[i][13]))) {
+        return errorOut_('Upload authorization failed.');
+      }
+      if (String(rows[i][12] || '').trim()) return errorOut_('A design file is already attached to this order.');
+      break;
+    }
+  }
+  if (rowNumber < 0) return errorOut_('Order not found.');
+
+  var createdFile = null;
+  try {
+    var bytes = Utilities.base64Decode(data64);
+    if (!bytes || bytes.length === 0) return errorOut_('The uploaded file is empty.');
+    if (bytes.length > MAX_UPLOAD_BYTES) return errorOut_('File is too large. Maximum size is 5 MB.');
+    if (!mimeMatchesBytes_(bytes, mimeType)) return errorOut_('File content does not match its declared type.');
+
+    var baseName = String(p.filename || 'design').replace(/\.[^.]*$/, '');
+    baseName = baseName.replace(/[^a-zA-Z0-9 _-]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 80) || 'design';
+    var filename = baseName + ALLOWED_MIME_TYPES[mimeType];
+    createdFile = getDesignFolder_().createFile(Utilities.newBlob(bytes, mimeType, filename));
+    createdFile.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.VIEW);
+    sheet.getRange(rowNumber, 13).setValue(createdFile.getUrl());
+    sheet.getRange(rowNumber, 14).clearContent();
+    return jsonOut_({ status: 'ok' });
+  } catch (err) {
+    if (createdFile) {
+      try { createdFile.setTrashed(true); } catch (ignore) {}
+    }
+    Logger.log('Upload save error: ' + err.message);
+    return errorOut_('Could not save the file. Use a JPG, PNG, WEBP, or PDF under 5 MB.');
+  }
+}
+
+
+/** Basic cooldown for repeated public lookup/recovery attempts using the same inputs.
+ * This reduces accidental bursts and simple enumeration; it is not IP-based abuse
+ * protection and must not be treated as a substitute for stronger authentication.
+ */
+function publicRequestCooldown_(prefix, value, seconds) {
+  try {
+    var key = prefix + '_' + hashToken_(String(value || '')).slice(0, 40);
+    var cache = CacheService.getScriptCache();
+    if (cache.get(key)) return false;
+    cache.put(key, '1', seconds);
+  } catch (err) {
+    Logger.log('Public request cooldown unavailable: ' + err.message);
+  }
+  return true;
+}
+
+var ORDER_ACTIVITY_SHEET = 'OrderActivity';
+var ORDER_ACTIVITY_HEADERS = ['Timestamp', 'OrderID', 'Actor', 'Previous Status', 'New Status', 'Change'];
+
+function recordOrderActivity_(orderId, actor, previousStatus, newStatus, change) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(ORDER_ACTIVITY_SHEET);
+  if (!sheet) {
+    sheet = ss.insertSheet(ORDER_ACTIVITY_SHEET);
+    sheet.appendRow(ORDER_ACTIVITY_HEADERS);
+    sheet.setFrozenRows(1);
+  }
+  sheet.appendRow([new Date(), orderId, actor, previousStatus, newStatus, change]);
+}
+
+/** Creates a dated copy of the active order spreadsheet in a restricted Drive folder. */
+function createDailySpreadsheetBackup() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss) throw new Error('No active spreadsheet is available.');
+  var folders = DriveApp.getFoldersByName('Jueh Tailoring Spreadsheet Backups');
+  var folder = folders.hasNext() ? folders.next() : DriveApp.createFolder('Jueh Tailoring Spreadsheet Backups');
+  var tz = Session.getScriptTimeZone() || 'Asia/Manila';
+  var stamp = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd_HHmm');
+  var copy = DriveApp.getFileById(ss.getId()).makeCopy('Jueh Tailoring Backup ' + stamp, folder);
+  Logger.log('Spreadsheet backup created: ' + copy.getId());
+  return 'Backup created: ' + copy.getName();
+}
+
+/** Run once manually to authorize Drive and install one daily backup trigger. */
+function installDailyBackupTrigger() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss) throw new Error('Open the bound spreadsheet project before installing backups.');
+  var folderIterator = DriveApp.getFoldersByName('Jueh Tailoring Spreadsheet Backups');
+  if (!folderIterator.hasNext()) DriveApp.createFolder('Jueh Tailoring Spreadsheet Backups');
+  var triggers = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === 'createDailySpreadsheetBackup') {
+      return 'A daily spreadsheet backup trigger already exists.';
+    }
+  }
+  ScriptApp.newTrigger('createDailySpreadsheetBackup').timeBased().everyDays(1).atHour(2).create();
+  return 'Daily backup trigger installed. Confirm the first backup appears in Drive.';
+}
+
+function handleRequest_(p, method) {
+  var action = String(p.action || '').trim();
+  method = String(method || 'GET').toUpperCase();
+
+  if (action === 'getSiteStatus') return jsonOut_({ status: 'ok', open: siteIsOpen_() });
+  if (method !== 'POST') return errorOut_('This action requires POST.');
+
+  if (action === 'newOrder') {
+    if (!siteIsOpen_()) return errorOut_('Orders are currently paused. Please check back later.');
+    var name = String(p.name || '').trim();
+    var contact = String(p.contact || '').trim();
+    var itemType = String(p.itemType || '').trim();
+    var quantity = Number(p.quantity);
+    if (!name || name.length > 100) return errorOut_('Enter a name under 100 characters.');
+    if (!validContact_(contact)) return errorOut_('Enter a valid phone number or email.');
+    if (!itemType || itemType.length > 100) return errorOut_('Select a valid item type.');
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 1000) return errorOut_('Quantity must be between 1 and 1000.');
+
+    var cacheKey = 'new_order_' + hashToken_(normalizeContact_(contact)).slice(0, 40);
+    var cache = null;
+    try {
+      cache = CacheService.getScriptCache();
+      if (cache.get(cacheKey)) {
+        return errorOut_('Please wait one minute before submitting another order with this contact.');
+      }
+    } catch (cacheReadErr) {
+      // Cache is only a duplicate-submission guard; an outage must not block orders.
+      Logger.log('Order cooldown cache read warning: ' + cacheReadErr.message);
+      cache = null;
+    }
+    var lock = LockService.getScriptLock();
+    var orderId = '';
+    var uploadToken = '';
+    try {
+      lock.waitLock(5000);
+      orderId = makeOrderId_();
+      uploadToken = makeUploadToken_();
+      var ordersSheet = getOrdersSheet_();
+      var storedContact = normalizeContact_(contact);
+      // Google Sheets otherwise interprets a phone number as a number and
+      // silently drops its leading zero (for example, 09976661142).
+      // Format the destination cell as plain text before writing the value.
+      var contactCell = ordersSheet.getRange(ordersSheet.getLastRow() + 1, 4);
+      contactCell.setNumberFormat('@');
+      ordersSheet.appendRow([
+        orderId, new Date(), safeText_(name, 100), storedContact,
+        safeText_(itemType, 100), quantity, safeText_(p.sizes, 500),
+        safeText_(p.details, 1500), safeText_(p.deadline, 20),
+        safeText_(p.budget, 100), 'New', '', '', hashToken_(uploadToken)
+      ]);
+      // The cache is only a duplicate-submission guard. A cache outage must
+      // not turn a successful Sheets append into a failed customer response.
+      if (cache) {
+        try { cache.put(cacheKey, '1', 60); }
+        catch (cacheErr) { Logger.log('Order cooldown cache warning: ' + cacheErr.message); }
+      }
+    } catch (err) {
+      Logger.log('Order creation error: ' + err.message);
+      return errorOut_('The order could not be saved. Please try again.');
+    } finally {
+      try { lock.releaseLock(); } catch (ignore) {}
+    }
+    // Queue email only after the order row has been saved. This writes to the
+    // EmailQueue sheet but never calls MailApp from the customer request.
+    var emailNotifications = { customer: { queued: false }, owner: { queued: false } };
+    try {
+      emailNotifications = queueOrderCreatedEmails_({
+        name: name, contact: contact, itemType: itemType,
+        quantity: quantity, orderId: orderId
+      });
+    } catch (emailErr) {
+      Logger.log('Order email enqueue warning for ' + orderId + ': ' + emailErr.message);
+    }
+    var smsNotification = { sent: false, reason: 'not_a_phone_contact' };
+    if (!isEmailContact_(storedContact)) {
+      try {
+        smsNotification = sendOrderReceivedSms_(storedContact, orderId);
+      } catch (smsErr) {
+        Logger.log('Order SMS notification warning for ' + orderId + ': ' + smsErr.message);
+        smsNotification = { sent: false, reason: 'request_failed' };
+      }
+    }
+    return jsonOut_({
+      status: 'ok', orderId: orderId, uploadToken: uploadToken,
+      emailNotifications: emailNotifications,
+      smsNotification: smsNotification
+    });
+  }
+
+  if (action === 'lookupOrder') {
+    var lookupId = String(p.orderId || '').trim();
+    var lookupContact = normalizeContact_(p.contact);
+    if (!lookupId || !lookupContact || lookupId.length > 80 || lookupContact.length > 150) {
+      return errorOut_('Enter a valid Order ID and contact.');
+    }
+    if (!publicRequestCooldown_('lookup', lookupId + '|' + lookupContact, 3)) {
+      return errorOut_('Please wait a few seconds before checking this order again.');
+    }
+    var data = getOrdersSheet_().getDataRange().getValues();
+    for (var r = 1; r < data.length; r++) {
+      var row = data[r];
+      if (String(row[0]) === lookupId && normalizeContact_(row[3]) === lookupContact) {
+        return jsonOut_({
+          status: 'ok',
+          order: {
+            'OrderID': String(row[0] || ''),
+            'Timestamp': row[1] instanceof Date ? row[1].toISOString() : row[1],
+            'Item Type': row[4] || '',
+            'Quantity': row[5] || '',
+            'Needed By': row[8] || '',
+            'Status': row[10] || 'New',
+            'Owner Note': row[11] || '',
+            'Agreed Total': Number(row[14]) || 0,
+            'Amount Paid': Number(row[16]) || 0,
+            'Payment Status': String(row[17] || 'Unpaid')
+          }
+        });
+      }
+    }
+    return errorOut_('No matching order found. Check your Order ID and contact info.');
+  }
+
+  if (action === 'requestOrderRecovery') {
+    var recoveryNameRaw = String(p.name || '').trim();
+    var originalContactRaw = String(p.originalContact || '').trim();
+    var replyContactRaw = String(p.replyContact || '').trim();
+    if (!recoveryNameRaw || recoveryNameRaw.length > 100) {
+      return errorOut_('Enter the name used when placing the order (maximum 100 characters).');
+    }
+    if (!replyContactRaw || !validContact_(replyContactRaw)) {
+      return errorOut_('Enter a valid phone number or email where the shop can reach you.');
+    }
+    if (originalContactRaw && !validContact_(originalContactRaw)) {
+      return errorOut_('The original phone number or email does not look valid. Leave it blank if you do not remember it.');
+    }
+
+    var recoveryName = safeText_(recoveryNameRaw, 100);
+    var originalContact = originalContactRaw ? normalizeContact_(originalContactRaw) : '';
+    var replyContact = normalizeContact_(replyContactRaw);
+    var orderDetailsHint = safeText_(p.orderDetails, 250).replace(/[\r\n]+/g, ' ');
+    var approximateDateHint = safeText_(p.approximateDate, 50).replace(/[\r\n]+/g, ' ');
+    if (!publicRequestCooldown_('order_recovery_request', replyContact, 60)) {
+      return errorOut_('A recovery request was submitted recently. Please wait a minute before trying again.');
+    }
+
+    var requestId = 'REC-' +
+      Utilities.formatDate(new Date(), Session.getScriptTimeZone() || 'Asia/Manila', 'yyMMdd') +
+      '-' + Utilities.getUuid().replace(/-/g, '').substring(0, 8).toUpperCase();
+
+    var recoverySaved = false;
+    var recoveryLock = LockService.getScriptLock();
+    var recoveryLocked = false;
+    try {
+      recoveryLock.waitLock(10000);
+      recoveryLocked = true;
+      var recoverySS = SpreadsheetApp.getActiveSpreadsheet();
+      var recoverySheet = recoverySS.getSheetByName('OrderRecoveryRequests');
+      var recoveryHeaders = [
+        'Request ID', 'Submitted At', 'Customer Name', 'Original Contact',
+        'Reply Contact', 'Order Details', 'Approximate Order Date', 'Status'
+      ];
+      if (!recoverySheet) {
+        recoverySheet = recoverySS.insertSheet('OrderRecoveryRequests');
+        recoverySheet.appendRow(recoveryHeaders);
+        recoverySheet.setFrozenRows(1);
+      } else if (recoverySheet.getLastRow() === 0) {
+        recoverySheet.appendRow(recoveryHeaders);
+        recoverySheet.setFrozenRows(1);
+      } else {
+        var existingRecoveryHeaders = recoverySheet.getRange(1, 1, 1, recoveryHeaders.length).getDisplayValues()[0];
+        for (var rh = 0; rh < recoveryHeaders.length; rh++) {
+          if (String(existingRecoveryHeaders[rh] || '').trim() !== recoveryHeaders[rh]) {
+            throw new Error('OrderRecoveryRequests sheet has unexpected headers. Review it before accepting requests.');
+          }
+        }
+      }
+      var nextRecoveryRow = recoverySheet.getLastRow() + 1;
+      recoverySheet.getRange(nextRecoveryRow, 4, 1, 2).setNumberFormat('@');
+      recoverySheet.appendRow([
+        requestId, new Date(), recoveryName, originalContact,
+        replyContact, orderDetailsHint, approximateDateHint, 'Pending'
+      ]);
+      recoverySaved = true;
+    } catch (recoveryErr) {
+      Logger.log('Order recovery request save failed: ' + recoveryErr.message);
+      return errorOut_('Your request could not be saved. Please contact the shop directly.');
+    } finally {
+      if (recoveryLocked) {
+        try { recoveryLock.releaseLock(); } catch (ignoreRecoveryLock) {}
+      }
+    }
+
+    // The private sheet is the system of record. Email is a best-effort alert
+    // to the owner and must never undo a successfully saved recovery request.
+    if (recoverySaved) {
+      try {
+        var recoveryOwnerEmail = getOwnerNotifyEmail_();
+        if (recoveryOwnerEmail) {
+          var recoveryBody =
+            'A customer submitted an Order ID recovery request.\\n\\n' +
+            'Reference: ' + requestId + '\\n' +
+            'Name used when ordering: ' + recoveryName + '\\n' +
+            'Original contact (if remembered): ' + (originalContact || 'Not provided') + '\\n' +
+            'Reply contact: ' + replyContact + '\\n' +
+            'Order details: ' + (orderDetailsHint || 'Not provided') + '\\n' +
+            'Approximate order date: ' + (approximateDateHint || 'Not provided') + '\\n\\n' +
+            'Review the OrderRecoveryRequests sheet and compare the information with the Orders sheet. ' +
+            'Do not disclose an Order ID based only on this request. Verify through the original contact on the order or other reliable details first.';
+          queueEmailBestEffort_(
+            recoveryOwnerEmail,
+            'Order ID recovery request: ' + requestId,
+            recoveryBody,
+            'order-recovery-request:' + requestId
+          );
+        }
+      } catch (recoveryEmailErr) {
+        Logger.log('Order recovery notification warning for ' + requestId + ': ' + recoveryEmailErr.message);
+      }
+    }
+
+    return jsonOut_({
+      status: 'ok',
+      requestId: requestId,
+      message: 'Your recovery request has been submitted for review.'
+    });
+  }
+
+  if (action === 'getOrders') {
+    if (!isOwnerOrAdmin_(p.passcode)) return errorOut_('Invalid passcode.');
+    var orderSheet = getOrdersSheet_();
+    var all = orderSheet.getDataRange().getValues();
+    var headers = all[0] || ORDER_HEADERS;
+    var orders = [];
+    for (var k = 1; k < all.length; k++) {
+      var ord = rowToOrder_(headers, all[k]);
+      // Attach thumbnail URL so the owner board can show a preview image
+      ord['Design Thumb'] = driveThumbUrl_(ord['Design File'] || '');
+      orders.push(ord);
+    }
+    orders.reverse();
+    return jsonOut_({ status: 'ok', orders: orders });
+  }
+
+
+  if (action === 'recordPayment') {
+    if (!isOwnerOrAdmin_(p.passcode)) return errorOut_('Invalid passcode.');
+    var targetId = String(p.orderId || '').trim();
+    var total = Number(p.total);
+    var amount = Number(p.amount);
+    var method = String(p.method || '').trim();
+    var reference = safeText_(p.reference, 120);
+    if (!targetId || targetId.length > 80) return errorOut_('Invalid order ID.');
+    if (!isFinite(total) || total <= 0 || total > 10000000) return errorOut_('Enter a valid agreed total amount.');
+    if (!isFinite(amount) || amount < 0 || amount > 10000000) return errorOut_('Enter a valid payment amount.');
+    if (amount > 0 && ['GCash', 'Cash'].indexOf(method) === -1) return errorOut_('Choose GCash or Cash for a received payment.');
+    if (amount === 0 && !method) method = '';
+    var paymentLock = LockService.getScriptLock();
+    var paymentLocked = false;
+    try {
+      paymentLock.waitLock(10000);
+      paymentLocked = true;
+      var orderSheet = getOrdersSheet_();
+      var orderData = orderSheet.getDataRange().getValues();
+      var orderRow = -1;
+      var sheetHeaders = (orderData[0] || []).map(function (header) { return String(header || '').trim(); });
+      var orderIdCol = sheetHeaders.indexOf('OrderID');
+      var totalCol = sheetHeaders.indexOf('Agreed Total') + 1;
+      var methodCol = sheetHeaders.indexOf('Payment Method') + 1;
+      var paidCol = sheetHeaders.indexOf('Amount Paid') + 1;
+      var statusCol = sheetHeaders.indexOf('Payment Status') + 1;
+      if (orderIdCol < 0 || totalCol < 1 || methodCol < 1 || paidCol < 1 || statusCol < 1) {
+        return errorOut_('Payment columns are missing from the Orders sheet. Refresh the sheet headers before recording a payment.');
+      }
+      for (var pi = 1; pi < orderData.length; pi++) {
+        if (String(orderData[pi][orderIdCol]) === targetId) { orderRow = pi + 1; break; }
+      }
+      if (orderRow < 0) return errorOut_('Order not found.');
+      var previousTotal = Number(orderData[orderRow - 1][totalCol - 1]) || 0;
+      var paidBefore = Number(orderData[orderRow - 1][paidCol - 1]) || 0;
+      var currentTotalCents = Math.round((total || previousTotal) * 100);
+      var paidBeforeCents = Math.round(paidBefore * 100);
+      var amountCents = Math.round(amount * 100);
+      if (currentTotalCents < paidBeforeCents) {
+        return errorOut_('The agreed total cannot be lower than the amount already paid (' +
+          (paidBeforeCents / 100).toFixed(2) + ').');
+      }
+      if (paidBeforeCents + amountCents > currentTotalCents) {
+        var remainingCents = Math.max(0, currentTotalCents - paidBeforeCents);
+        return errorOut_('Payment exceeds the remaining balance. Remaining balance: PHP ' +
+          (remainingCents / 100).toFixed(2) + '. Already recorded as paid: PHP ' +
+          (paidBeforeCents / 100).toFixed(2) + '.');
+      }
+      var currentTotal = currentTotalCents / 100;
+      var paymentSheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(PAYMENT_SHEET);
+      if (!paymentSheet) {
+        paymentSheet = SpreadsheetApp.getActiveSpreadsheet().insertSheet(PAYMENT_SHEET);
+        paymentSheet.appendRow(PAYMENT_HEADERS);
+        paymentSheet.setFrozenRows(1);
+      }
+      if (amount > 0) paymentSheet.appendRow([new Date(), targetId, amount, method, reference, isAdmin_(p.passcode) ? 'Admin' : 'Owner']);
+      var paidAfter = (paidBeforeCents + amountCents) / 100;
+      var balance = Math.max(0, (currentTotalCents - paidBeforeCents - amountCents) / 100);
+      var paymentStatus = balance <= 0 ? 'Paid' : paidAfter > 0 ? 'Partially paid' : 'Unpaid';
+      orderSheet.getRange(orderRow, totalCol).setValue(currentTotal);
+      if (amount > 0) orderSheet.getRange(orderRow, methodCol).setValue(method);
+      orderSheet.getRange(orderRow, paidCol).setValue(paidAfter);
+      orderSheet.getRange(orderRow, statusCol).setValue(paymentStatus);
+      SpreadsheetApp.flush();
+      return jsonOut_({status:'ok', total:currentTotal, paid:paidAfter, balance:balance, paymentStatus:paymentStatus});
+    } catch (paymentErr) {
+      Logger.log('Payment record error for ' + targetId + ': ' + paymentErr.message);
+      return errorOut_('Payment could not be recorded. Check the payment history before trying again.');
+    } finally {
+      if (paymentLocked) { try { paymentLock.releaseLock(); } catch (ignorePaymentLock) {} }
+    }
+  }
+
+  if (action === 'getPaymentHistory') {
+    if (!isOwnerOrAdmin_(p.passcode)) return errorOut_('Invalid passcode.');
+    var historyId = String(p.orderId || '').trim();
+    var historySheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(PAYMENT_SHEET);
+    var history = [];
+    if (historySheet && historySheet.getLastRow() > 1) {
+      var historyRows = historySheet.getDataRange().getValues();
+      for (var hi = 1; hi < historyRows.length; hi++) {
+        if (String(historyRows[hi][1]) === historyId) {
+          history.push({timestamp: historyRows[hi][0] instanceof Date ? historyRows[hi][0].toISOString() : String(historyRows[hi][0]), amount:Number(historyRows[hi][2]) || 0, method:String(historyRows[hi][3] || ''), reference:String(historyRows[hi][4] || '')});
+        }
+      }
+    }
+    return jsonOut_({status:'ok', payments:history});
+  }
+
+  if (action === 'updateOrder') {
+    if (!isOwnerOrAdmin_(p.passcode)) return errorOut_('Invalid passcode.');
+    var targetId = String(p.orderId || '').trim();
+    if (!targetId || targetId.length > 80) return errorOut_('Invalid order ID.');
+    var hasStatus = p.status !== undefined && p.status !== null;
+    var hasNote = p.note !== undefined && p.note !== null;
+    var nextStatus = hasStatus ? String(p.status) : '';
+    if (hasStatus && ALLOWED_STATUSES.indexOf(nextStatus) === -1) return errorOut_('Invalid order status.');
+    var note = hasNote ? safeText_(p.note, 1500) : '';
+
+    var sh = getOrdersSheet_();
+    var d = sh.getDataRange().getValues();
+    for (var m = 1; m < d.length; m++) {
+      if (String(d[m][0]) !== targetId) continue;
+      var previousStatus = String(d[m][10] || 'New');
+      var finalStatus = hasStatus ? nextStatus : previousStatus;
+      if (hasStatus) sh.getRange(m + 1, 11).setValue(nextStatus);
+      if (hasNote) sh.getRange(m + 1, 12).setValue(note);
+      SpreadsheetApp.flush();
+      try {
+        var actor = isAdmin_(p.passcode) ? 'Admin' : 'Owner';
+        var changeLabel = [];
+        if (hasStatus && finalStatus !== previousStatus) changeLabel.push('Status changed');
+        if (hasNote && note !== String(d[m][11] || '')) changeLabel.push('Customer note changed');
+        if (changeLabel.length) {
+          recordOrderActivity_(targetId, actor, previousStatus, finalStatus, changeLabel.join('; '));
+        }
+      } catch (activityErr) {
+        Logger.log('Order activity log warning for ' + targetId + ': ' + activityErr.message);
+      }
+      // Queue an email only when the status actually changes. The queue worker
+      // sends it separately so MailApp latency cannot affect this response.
+      var emailNotification = { queued: false, reason: 'status_unchanged' };
+      var smsNotification = { sent: false, reason: 'status_unchanged' };
+      if (hasStatus && finalStatus !== previousStatus) {
+        try {
+          emailNotification = queueOrderStatusEmail_(
+            d[m][3], d[m][2], targetId, finalStatus, hasNote ? note : d[m][11]
+          );
+        } catch (emailErr) {
+          Logger.log('Status email enqueue warning for ' + targetId + ': ' + emailErr.message);
+          emailNotification = { queued: false, reason: 'queue_error' };
+        }
+        if (!isEmailContact_(d[m][3])) {
+          try {
+            smsNotification = sendOrderStatusSms_(d[m][3], targetId, finalStatus);
+          } catch (smsErr) {
+            Logger.log('Status SMS notification warning for ' + targetId + ': ' + smsErr.message);
+            smsNotification = { sent: false, reason: 'request_failed' };
+          }
+        }
+      }
+      return jsonOut_({
+        status: 'ok',
+        emailNotification: emailNotification,
+        smsNotification: smsNotification
+      });
+    }
+    return errorOut_('Order not found.');
+  }
+
+  if (action === 'uploadFile') return processUpload_(p);
+
+  if (action === 'setSiteStatus') {
+    // The shop owner and admin may both pause or resume new order submissions.
+    if (!isOwnerOrAdmin_(p.passcode)) return errorOut_('Invalid passcode.');
+    if (p.open !== true && p.open !== false && p.open !== 'true' && p.open !== 'false') {
+      return errorOut_('Invalid site status.');
+    }
+    setSiteOpen_(p.open === true || p.open === 'true');
+    return jsonOut_({ status: 'ok' });
+  }
+
+  // Messaging, website chat, and the team roster live in Messaging.gs.
+  var extra = handleExtraAction_(action, p);
+  if (extra) return extra;
+
+  return errorOut_('Unknown action.');
+}
+
+function mergedParams_(e) {
+  var params = {};
+  var query = (e && e.parameter) || {};
+  Object.keys(query).forEach(function (key) { params[key] = query[key]; });
+
+  // Legacy plain-JSON POST body (kept for backward compatibility).
+  if (e && e.postData && e.postData.contents) {
+    try {
+      var body = JSON.parse(e.postData.contents);
+      if (body && typeof body === 'object' && !Array.isArray(body)) {
+        Object.keys(body).forEach(function (key) { params[key] = body[key]; });
+      }
+    } catch (ignore) {}
+  }
+
+  // Current frontend transport: a hidden form posts responseMode, requestId,
+  // and a JSON-encoded payload holding the real action + its parameters.
+  if (params.payload) {
+    try {
+      var decoded = JSON.parse(params.payload);
+      if (decoded && typeof decoded === 'object' && !Array.isArray(decoded)) {
+        Object.keys(decoded).forEach(function (key) { params[key] = decoded[key]; });
+      }
+    } catch (ignore) {}
+  }
+
+  return params;
+}
+
+/**
+ * Returns the POST result to the website's top-level page.
+ * The request ID is unpredictable and checked by js/common.js before accepting
+ * the response. Escaping "</" prevents data from closing the inline script.
+ */
+function iframeResponse_(requestId, result) {
+  var resultJson = JSON.stringify(result).replace(/<\//g, '<\\/');
+  var idJson = JSON.stringify(String(requestId || '')).replace(/<\//g, '<\\/');
+  var html =
+    '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><script>' +
+    '(function(){' +
+      'var message={type:"jt-api-result",requestId:' + idJson + ',result:' + resultJson + '};' +
+      // Send to both levels: Apps Script may wrap HtmlService in an extra frame.
+      'try{window.parent.postMessage(message,"*");}catch(parentError){}' +
+      'try{if(window.top!==window.parent){window.top.postMessage(message,"*");}}catch(topError){}' +
+    '})();' +
+    '</script></body></html>';
+  return HtmlOutput_(html);
+}
+
+function HtmlOutput_(html) {
+  return HtmlService.createHtmlOutput(html)
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+function doGet(e) {
+  var params = {};
+  var result;
+
+  try {
+    params = mergedParams_(e);
+
+    // Only the public site-status action is supported over GET.
+    // Return a TextOutput for all other GET requests too. Returning the plain
+    // object from errorOut_() causes Apps Script's unsupported return-type error.
+    if (String(params.action || '') !== 'getSiteStatus') {
+      result = errorOut_('Only public site status is available over GET.');
+    } else {
+      result = handleRequest_(params, 'GET');
+    }
+  } catch (err) {
+    Logger.log('Unhandled doGet error: ' + (err && err.stack ? err.stack : err));
+    result = {
+      status: 'error',
+      message: 'The server encountered an error while processing this request.'
+    };
+  }
+
+  var callback = String(params.callback || '');
+  if (callback) {
+    if (!/^[A-Za-z_$][A-Za-z0-9_$]{0,63}$/.test(callback)) {
+      return ContentService.createTextOutput('')
+        .setMimeType(ContentService.MimeType.JAVASCRIPT);
+    }
+    return ContentService.createTextOutput(callback + '(' + JSON.stringify(result) + ');')
+      .setMimeType(ContentService.MimeType.JAVASCRIPT);
+  }
+
+  return ContentService.createTextOutput(JSON.stringify(result))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+function doPost(e) {
+  var params = {};
+  var result;
+
+  try {
+    params = mergedParams_(e);
+    result = handleRequest_(params, 'POST');
+  } catch (err) {
+    Logger.log('Unhandled doPost error: ' + (err && err.stack ? err.stack : err));
+    result = {
+      status: 'error',
+      message: 'The server encountered an error while processing this request. Check the conversation or order before submitting again.'
+    };
+  }
+
+  if (params.responseMode === 'iframe' && params.requestId) {
+    return iframeResponse_(params.requestId, result);
+  }
+  // Back-compat: a direct POST with no responseMode gets plain JSON.
+  return ContentService.createTextOutput(JSON.stringify(result))
+    .setMimeType(ContentService.MimeType.JSON);
+}

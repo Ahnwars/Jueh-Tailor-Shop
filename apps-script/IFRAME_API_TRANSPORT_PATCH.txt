@@ -1,0 +1,118 @@
+JUEH TAILORING — APPS SCRIPT IFRAME API TRANSPORT PATCH
+
+Why this is required
+--------------------
+The frontend now sends ordinary POST requests through a hidden form/iframe.
+Apps Script must parse the form's JSON "payload" field and return an HTML page
+that posts the JSON result back to the parent page.
+
+Apply these changes to the EXISTING Apps Script project. Do not replace the
+entire Code.gs with an older copy.
+
+1) Add this helper near the existing uploadIframeResponse_() function
+---------------------------------------------------------------------
+
+function apiIframeResponse_(jsonText, requestId) {
+  var safeRequestId = String(requestId || '');
+  if (!/^[A-Za-z0-9_-]{1,100}$/.test(safeRequestId)) {
+    safeRequestId = 'invalid_request';
+  }
+
+  var result;
+  try {
+    result = JSON.parse(jsonText);
+  } catch (ignore) {
+    result = {
+      status: 'error',
+      message: 'The server returned an unreadable response.'
+    };
+  }
+
+  var payload = {
+    type: 'jt-api-result',
+    requestId: safeRequestId,
+    result: result
+  };
+
+  var payloadJson = JSON.stringify(payload)
+    .replace(/</g, '\\u003c')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+
+  var html =
+    '<!doctype html><html><head><meta charset="utf-8">' +
+    '<title>Request result</title></head><body><script>' +
+    '(function(){var payload=' + payloadJson +
+    ';window.parent.postMessage(payload,"*");})();' +
+    '</script></body></html>';
+
+  return HtmlService.createHtmlOutput(html)
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+2) Update mergedParams_(e)
+-------------------------
+Keep its existing logic, but add this block immediately BEFORE "return params;":
+
+  // Form/iframe requests carry the complete API object as JSON in payload.
+  if (params.payload) {
+    try {
+      var payload = JSON.parse(String(params.payload));
+      if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+        Object.keys(payload).forEach(function (key) {
+          params[key] = payload[key];
+        });
+      }
+    } catch (ignore) {
+      // The action handler will return its normal validation error.
+    }
+    delete params.payload;
+  }
+
+3) Update the response section at the end of doPost(e)
+-----------------------------------------------------
+Keep the existing request parsing, try/catch, and handleRequest_ call.
+Replace the current final upload-only condition:
+
+  if (String(params.action || '') === 'uploadFile' &&
+      String(params.responseMode || '') === 'iframe') {
+    return uploadIframeResponse_(result.getContent(), params.requestId);
+  }
+  return result;
+
+with:
+
+  if (String(params.responseMode || '') === 'iframe') {
+    if (String(params.action || '') === 'uploadFile') {
+      return uploadIframeResponse_(result.getContent(), params.requestId);
+    }
+    return apiIframeResponse_(result.getContent(), params.requestId);
+  }
+  return result;
+
+4) Save and deploy
+------------------
+- Save the Apps Script project.
+- Deploy > Manage deployments > Edit the web app deployment.
+- Select New version, then Deploy.
+- Keep the same web app deployment URL if you edited the existing deployment.
+  If Google gives you a different URL, update SHEETS_WEBAPP_URL in js/common.js.
+
+5) Test
+-------
+- Open the website in a private/incognito window.
+- Start a visitor chat.
+- Confirm it appears in the owner/admin Website chats inbox.
+- Send a reply from the owner/admin panel.
+- Confirm the visitor receives the reply.
+
+Important
+---------
+This patch preserves the existing uploadIframeResponse_() format used by the
+file-upload flow. The new API response uses a separate message type:
+"jt-api-result". The frontend verifies both the exact iframe window and the
+one-time request ID before accepting a response.
+
+Do not remove the existing handleExtraAction_() dispatcher integration.
+The chat actions (chatStart, chatGet, chatSend, getInbox, etc.) still need to
+be routed from handleRequest_() to handleExtraAction_().
