@@ -89,16 +89,7 @@ document.addEventListener('DOMContentLoaded', function () {
           noteBox.classList.add('hidden');
           noteText.textContent = '';
         }
-        var paymentSummary = document.getElementById('payment-summary-text');
-        if (paymentSummary) {
-          var total = Number(res.order['Agreed Total']) || 0;
-          var paid = Number(res.order['Amount Paid']) || 0;
-          paymentSummary.textContent = total > 0
-            ? 'Agreed total: ' + formatPaymentMoney(total) + ' · Paid: ' + formatPaymentMoney(paid) +
-              ' · Balance: ' + formatPaymentMoney(Math.max(0, total - paid)) +
-              ' · Payment status: ' + (res.order['Payment Status'] || 'Unpaid')
-            : 'The shop has not entered a confirmed quotation yet. No payment is due through this website.';
-        }
+        updateCustomerPayment(res.order);
       })
       .catch(function () {});
   }
@@ -148,6 +139,51 @@ document.addEventListener('DOMContentLoaded', function () {
            '<dd>' + escapeHtml(value || '—') + '</dd></div>';
   }
 
+  function updateCustomerPayment(order) {
+    var stateBox = document.getElementById('payment-state');
+    var stateTitle = document.getElementById('payment-state-title');
+    var stateDetail = document.getElementById('payment-state-detail');
+    var summary = document.getElementById('payment-summary-text');
+    var totalCents = Math.max(0, Math.round((Number(order['Agreed Total']) || 0) * 100));
+    var paidCents = Math.max(0, Math.round((Number(order['Amount Paid']) || 0) * 100));
+    var balanceCents = Math.max(0, totalCents - paidCents);
+    var total = totalCents / 100;
+    var paid = paidCents / 100;
+    var balance = balanceCents / 100;
+    var status = String(order['Payment Status'] || 'Unpaid');
+
+    if (stateBox && stateTitle && stateDetail) {
+      stateBox.classList.remove('hidden', 'is-paid', 'is-partial', 'is-pending');
+      if (totalCents <= 0) {
+        stateBox.classList.add('is-pending');
+        stateTitle.textContent = 'Quotation pending';
+        stateDetail.textContent = 'The shop has not entered a confirmed quotation yet.';
+      } else if (balanceCents === 0 && paidCents >= totalCents) {
+        stateBox.classList.add('is-paid');
+        stateTitle.textContent = 'PAID IN FULL';
+        stateDetail.textContent = 'Jueh Tailoring has recorded the full agreed amount as paid.';
+      } else if (paidCents > 0) {
+        stateBox.classList.add('is-partial');
+        stateTitle.textContent = 'Partially paid';
+        stateDetail.textContent = 'Recorded payment: ' + formatPaymentMoney(paid) +
+          '. Remaining balance: ' + formatPaymentMoney(balance) + '.';
+      } else {
+        stateBox.classList.add('is-pending');
+        stateTitle.textContent = 'Awaiting payment';
+        stateDetail.textContent = 'No payment has been recorded yet. Contact the shop for payment instructions.';
+      }
+    }
+
+    if (summary) {
+      summary.textContent = totalCents > 0
+        ? 'Agreed total: ' + formatPaymentMoney(total) +
+          ' · Paid: ' + formatPaymentMoney(paid) +
+          ' · Balance: ' + formatPaymentMoney(balance) +
+          ' · Payment status: ' + status
+        : 'The shop has not entered a confirmed quotation yet. No payment is due through this website.';
+    }
+  }
+
   /* ── main lookup ── */
 
   function runLookup() {
@@ -193,20 +229,7 @@ document.addEventListener('DOMContentLoaded', function () {
           detailRow('Quantity',   String(order['Quantity'] || '—')) +
           detailRow('Ordered on', formatDate(order['Timestamp'])) +
           detailRow('Needed by',  formatDay(order['Needed By']));
-        var paymentSummary = document.getElementById('payment-summary-text');
-        if (paymentSummary) {
-          var agreedTotal = Number(order['Agreed Total']) || 0;
-          var amountPaid = Number(order['Amount Paid']) || 0;
-          var balance = Math.max(0, agreedTotal - amountPaid);
-          if (agreedTotal > 0) {
-            paymentSummary.textContent = 'Agreed total: ' + formatPaymentMoney(agreedTotal) +
-              ' · Paid: ' + formatPaymentMoney(amountPaid) +
-              ' · Balance: ' + formatPaymentMoney(balance) +
-              ' · Payment status: ' + (order['Payment Status'] || 'Unpaid');
-          } else {
-            paymentSummary.textContent = 'The shop has not entered a confirmed quotation yet. No payment is due through this website.';
-          }
-        }
+        updateCustomerPayment(order);
 
         if (order['Owner Note']) {
           noteBox.classList.remove('hidden');
