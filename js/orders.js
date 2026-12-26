@@ -51,6 +51,7 @@ function OrderBoard(options) {
     else if (btn.dataset.act === 'toggle-roster') self.toggleRoster(card);
     else if (btn.dataset.act === 'roster-csv') self.downloadRosterCsv(card);
     else if (btn.dataset.act === 'record-payment') self.recordPayment(card);
+    else if (btn.dataset.act === 'verify-payment') self.loadPaymentHistory(card);
   });
   this.listEl.addEventListener('keydown', function (event) {
     if (event.key === 'Enter' && !event.shiftKey && event.target.classList.contains('chat-input')) {
@@ -220,7 +221,8 @@ OrderBoard.prototype.renderCard = function (order, index) {
           '<label>Reference / receipt note<input class="payment-reference" type="text" maxlength="120" placeholder="GCash reference (optional)"></label>' +
         '</div>' +
         '<button type="button" class="btn-save payment-save" data-act="record-payment">Save quote / record payment</button>' +
-        '<div class="payment-history">Payment history loads after recording a payment.</div>' +
+        '<button type="button" class="btn-verify-payment" data-act="verify-payment">Verify payment records</button>' +
+        '<div class="payment-history" aria-live="polite">Select “Verify payment records” to compare recorded transactions with the order summary.</div>' +
         '<div class="payment-feedback" aria-live="polite"></div>' +
       '</section>' +
       '<div class="order-edit">' +
@@ -418,19 +420,68 @@ OrderBoard.prototype.recordPayment = function (card) {
 };
 
 OrderBoard.prototype.loadPaymentHistory = function (card) {
-  var self = this;
   var target = card.querySelector('.payment-history');
+  var orderId = card.dataset.orderId;
+  var order = this.allOrders.find(function (item) { return orderKey(item) === orderId; });
+  var verifyButton = card.querySelector('[data-act="verify-payment"]');
   if (!target) return;
-  callApi('getPaymentHistory', {passcode:this.getPasscode(), orderId:card.dataset.orderId})
+  if (verifyButton) {
+    verifyButton.disabled = true;
+    verifyButton.textContent = 'Checking records…';
+  }
+  target.textContent = 'Loading payment records…';
+
+  callApi('getPaymentHistory', {passcode:this.getPasscode(), orderId:orderId})
     .then(function (res) {
-      if (!res || res.status !== 'ok') { target.textContent = 'Could not load payment history.'; return; }
-      if (!res.payments.length) { target.textContent = 'No payments recorded.'; return; }
-      target.innerHTML = '<strong>Recorded payments</strong><ul>' + res.payments.map(function (payment) {
-        return '<li>' + escapeHtml(formatDate(payment.timestamp)) + ' · ' +
-          escapeHtml(formatMoney(payment.amount)) + ' · ' + escapeHtml(payment.method) +
-          (payment.reference ? ' · Ref: ' + escapeHtml(payment.reference) : '') + '</li>';
-      }).join('') + '</ul>';
-    }).catch(function () { target.textContent = 'Could not load payment history.'; });
+      if (verifyButton) {
+        verifyButton.disabled = false;
+        verifyButton.textContent = 'Verify payment records';
+      }
+      if (!res || res.status !== 'ok' || !Array.isArray(res.payments)) {
+        target.textContent = 'Could not load payment records. No payment data was changed.';
+        return;
+      }
+
+      var payments = res.payments;
+      var historyCents = payments.reduce(function (sum, payment) {
+        return sum + Math.round((Number(payment.amount) || 0) * 100);
+      }, 0);
+      var summaryCents = Math.round((Number(order && order['Amount Paid']) || 0) * 100);
+      var totalCents = Math.round((Number(order && order['Agreed Total']) || 0) * 100);
+      var balanceCents = Math.max(0, totalCents - summaryCents);
+      var matches = historyCents === summaryCents;
+      var statusClass = matches ? 'is-matched' : 'is-mismatch';
+      var statusText = matches
+        ? 'Payment records match the order summary.'
+        : 'Mismatch found. Review before changing or recording any payment.';
+      var listHtml = payments.length
+        ? '<ul>' + payments.map(function (payment) {
+            return '<li>' + escapeHtml(formatDate(payment.timestamp)) + ' · ' +
+              escapeHtml(formatMoney(payment.amount)) + ' · ' + escapeHtml(payment.method) +
+              (payment.reference ? ' · Ref: ' + escapeHtml(payment.reference) : '') + '</li>';
+          }).join('') + '</ul>'
+        : '<p class="payment-verification-empty">No individual payment transactions are recorded.</p>';
+
+      target.innerHTML =
+        '<div class="payment-verification ' + statusClass + '">' +
+          '<strong>' + (matches ? 'Records match' : 'Needs review') + '</strong>' +
+          '<p>' + statusText + '</p>' +
+          '<div class="payment-verification-totals">' +
+            '<span>Transaction history: <b>' + escapeHtml(formatMoney(historyCents / 100)) + '</b></span>' +
+            '<span>Order summary says paid: <b>' + escapeHtml(formatMoney(summaryCents / 100)) + '</b></span>' +
+            '<span>Agreed total: <b>' + escapeHtml(totalCents > 0 ? formatMoney(totalCents / 100) : 'Not set') + '</b></span>' +
+            '<span>Balance from order summary: <b>' + escapeHtml(formatMoney(balanceCents / 100)) + '</b></span>' +
+          '</div>' +
+        '</div>' +
+        '<strong class="payment-history-heading">Individual transactions</strong>' + listHtml;
+    })
+    .catch(function () {
+      if (verifyButton) {
+        verifyButton.disabled = false;
+        verifyButton.textContent = 'Verify payment records';
+      }
+      target.textContent = 'Could not load payment records. No payment data was changed.';
+    });
 };
 
 OrderBoard.prototype.showNotifyTag = function (card, isEmail, hasContact, notification, status) {
