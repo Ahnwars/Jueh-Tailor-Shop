@@ -53,6 +53,7 @@ function OrderBoard(options) {
     else if (btn.dataset.act === 'record-payment') self.recordPayment(card);
     else if (btn.dataset.act === 'verify-payment') self.loadPaymentHistory(card);
     else if (btn.dataset.act === 'reconcile-payment') self.reconcilePaymentSummary(card);
+    else if (btn.dataset.act === 'mark-payment-verified') self.markPaymentVerified(card);
   });
   this.listEl.addEventListener('keydown', function (event) {
     if (event.key === 'Enter' && !event.shiftKey && event.target.classList.contains('chat-input')) {
@@ -140,6 +141,11 @@ OrderBoard.prototype.renderCard = function (order, index) {
   // The sheet column header is 'OrderID' (no space) — keep both spellings
   // in case an older sheet still uses 'Order ID'.
   const orderId = orderKey(order) || '—';
+  const paymentVerified = String(order['Payment Verified'] || '').toLowerCase() === 'true';
+  const paymentNoticeStatus = String(order['Payment Notice Status'] || '').trim();
+  const paymentNoticeChannel = String(order['Payment Notice Channel'] || '').trim();
+  const paymentVerifiedAt = order['Payment Verified At'] ? formatDate(order['Payment Verified At']) : '';
+  const canVerifyPayment = (Number(order['Agreed Total']) || 0) > 0 && (Number(order['Amount Paid']) || 0) > 0;
 
   // Design file: the preview is fetched through the backend after the cards
   // render, so the owner never needs to be signed in to Google Drive.
@@ -214,6 +220,21 @@ OrderBoard.prototype.renderCard = function (order, index) {
           '<span class="payment-paid-summary">Paid after save: ' + escapeHtml(formatMoney(order['Amount Paid'])) + '</span>' +
           '<span class="payment-balance-summary">Balance after save: ' + escapeHtml(formatMoney(Math.max(0, (Number(order['Agreed Total']) || 0) - (Number(order['Amount Paid']) || 0)))) + '</span>' +
           '<strong class="payment-status-summary">' + escapeHtml(order['Payment Status'] || 'Unpaid') + '</strong>' +
+        '</div>' +
+        '<div class="payment-verification-control">' +
+          '<div class="payment-verification-state ' + (paymentVerified ? 'is-verified' : 'is-unverified') + '">' +
+            (paymentVerified ? 'PAYMENT VERIFIED' : 'PAYMENT NOT VERIFIED') +
+          '</div>' +
+          (paymentVerified
+            ? '<p class="payment-verification-feedback">Verified ' + escapeHtml(paymentVerifiedAt) +
+              (paymentNoticeStatus ? '. Customer notice: ' + escapeHtml(paymentNoticeStatus) : '') +
+              (paymentNoticeChannel ? ' (' + escapeHtml(paymentNoticeChannel) + ')' : '') + '.</p>'
+            : '<p class="payment-verification-help">Confirm only after checking the payment receipt or cash record. One confirmation notice will be sent to the customer’s saved contact.</p>' +
+              '<button type="button" class="btn-verify-payment" data-act="mark-payment-verified"' +
+              (canVerifyPayment ? '' : ' disabled') + '>Mark payment as verified</button>' +
+              '<p class="payment-verification-feedback" aria-live="polite">' +
+              (canVerifyPayment ? '' : 'Record a payment and reconcile any transaction mismatch before verification.') +
+              '</p>') +
         '</div>' +
         '<div class="payment-fields">' +
           '<label>Agreed total (PHP)<input class="payment-total" type="number" min="0.01" max="10000000" step="0.01" value="' + (Number(order['Agreed Total']) || '') + '" placeholder="e.g. 2500"></label>' +
@@ -489,6 +510,65 @@ OrderBoard.prototype.loadPaymentHistory = function (card) {
       }
       target.textContent = 'Could not load payment records. No payment data was changed.';
     });
+};
+
+OrderBoard.prototype.markPaymentVerified = function (card) {
+  var self = this;
+  var orderId = card.dataset.orderId;
+  var button = card.querySelector('[data-act="mark-payment-verified"]');
+  var feedback = card.querySelector('.payment-verification-feedback');
+  if (!button || button.disabled) return;
+
+  if (!window.confirm(
+    'Confirm that you checked the payment evidence for this order. The customer will see PAYMENT VERIFIED and receive one confirmation through the saved email or phone number. This notice will not be sent again for this order.'
+  )) return;
+
+  button.disabled = true;
+  button.textContent = 'Verifying payment…';
+  if (feedback) feedback.textContent = 'Saving verification and preparing the customer notice…';
+
+  callApi('markPaymentVerified', {
+    passcode: this.getPasscode(),
+    orderId: orderId
+  }).then(function (res) {
+    if (!res || res.status !== 'ok') {
+      button.disabled = false;
+      button.textContent = 'Mark payment as verified';
+      if (feedback) feedback.textContent = (res && res.message) || 'Payment could not be verified.';
+      return;
+    }
+
+    var order = self.allOrders.find(function (item) { return orderKey(item) === orderId; });
+    if (order) {
+      order['Payment Verified'] = true;
+      order['Payment Verified At'] = res.verifiedAt || new Date().toISOString();
+      order['Payment Notice Status'] = res.notificationStatus || order['Payment Notice Status'] || '';
+      order['Payment Notice Channel'] = res.notificationChannel || order['Payment Notice Channel'] || '';
+    }
+
+    var state = card.querySelector('.payment-verification-state');
+    if (state) {
+      state.className = 'payment-verification-state is-verified';
+      state.textContent = 'PAYMENT VERIFIED';
+    }
+
+    button.textContent = res.alreadyVerified ? 'Already verified' : 'Payment verified';
+    button.remove();
+    var help = card.querySelector('.payment-verification-help');
+    if (help) help.remove();
+
+    if (feedback) {
+      var noticeStatus = String(res.notificationStatus || 'Not sent');
+      var noticeChannel = String(res.notificationChannel || 'None');
+      var noticeMessage = res.notificationMessage || 'The customer can see the verification in order lookup.';
+      feedback.textContent = 'Verified successfully. ' + noticeMessage +
+        ' Notification status: ' + noticeStatus + ' (' + noticeChannel + ').';
+    }
+  }).catch(function () {
+    button.disabled = false;
+    button.textContent = 'Mark payment as verified';
+    if (feedback) feedback.textContent = 'The response was not received. Refresh the order before trying again. The backend prevents repeat notices after a successful verification.';
+  });
 };
 
 OrderBoard.prototype.reconcilePaymentSummary = function (card) {
