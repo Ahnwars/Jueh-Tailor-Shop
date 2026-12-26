@@ -1211,3 +1211,23 @@ main { padding: clamp(28px, 5vw, 58px) 0 84px; }
 .payment-verification-totals b { color: var(--text); font: 11px var(--font-mono); text-align: right; }
 .payment-history-heading { display: block; margin-top: 10px; font-size: 11px; }
 .payment-verification-empty { margin: 8px 0; color: var(--muted); font-size: 11px; }
+
+
+/* Customer-visible payment verification */
+.payment-customer-verification {
+  margin: 0 0 14px;
+  padding: 13px 15px;
+  border: 1px solid #9eaf9e;
+  border-left: 3px solid #52745A;
+  background: #f2f5f0;
+  color: #243a2a;
+}
+.payment-customer-verification strong {
+  display: block;
+  font: 700 11px var(--font-mono);
+  letter-spacing: .08em;
+}
+.payment-customer-verification p {
+  margin: 6px 0 0;
+  color: #405344;
+}
