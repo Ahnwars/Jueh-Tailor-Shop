@@ -52,6 +52,7 @@ function OrderBoard(options) {
     else if (btn.dataset.act === 'roster-csv') self.downloadRosterCsv(card);
     else if (btn.dataset.act === 'record-payment') self.recordPayment(card);
     else if (btn.dataset.act === 'verify-payment') self.loadPaymentHistory(card);
+    else if (btn.dataset.act === 'reconcile-payment') self.reconcilePaymentSummary(card);
   });
   this.listEl.addEventListener('keydown', function (event) {
     if (event.key === 'Enter' && !event.shiftKey && event.target.classList.contains('chat-input')) {
@@ -462,6 +463,12 @@ OrderBoard.prototype.loadPaymentHistory = function (card) {
           }).join('') + '</ul>'
         : '<p class="payment-verification-empty">No individual payment transactions are recorded.</p>';
 
+      var canReconcile = !matches && payments.length > 0 && totalCents > 0 && historyCents <= totalCents;
+      var reconcileHtml = canReconcile
+        ? '<button type="button" class="btn-verify-payment" data-act="reconcile-payment">Update order summary from these transactions</button>' +
+          '<p class="payment-verification-empty">This changes only the order summary. It does not verify a bank or GCash receipt. Check the transaction details before confirming.</p>'
+        : (!matches && historyCents > totalCents
+          ? '<p class="payment-verification-empty">Transaction total exceeds the agreed order price. Resolve this manually before updating the summary.</p>' : '');
       target.innerHTML =
         '<div class="payment-verification ' + statusClass + '">' +
           '<strong>' + (matches ? 'Records match' : 'Needs review') + '</strong>' +
@@ -472,7 +479,7 @@ OrderBoard.prototype.loadPaymentHistory = function (card) {
             '<span>Agreed total: <b>' + escapeHtml(totalCents > 0 ? formatMoney(totalCents / 100) : 'Not set') + '</b></span>' +
             '<span>Balance from order summary: <b>' + escapeHtml(formatMoney(balanceCents / 100)) + '</b></span>' +
           '</div>' +
-        '</div>' +
+        '</div>' + reconcileHtml +
         '<strong class="payment-history-heading">Individual transactions</strong>' + listHtml;
     })
     .catch(function () {
@@ -481,6 +488,45 @@ OrderBoard.prototype.loadPaymentHistory = function (card) {
         verifyButton.textContent = 'Verify payment records';
       }
       target.textContent = 'Could not load payment records. No payment data was changed.';
+    });
+};
+
+OrderBoard.prototype.reconcilePaymentSummary = function (card) {
+  var self = this;
+  var orderId = card.dataset.orderId;
+  var button = card.querySelector('[data-act="reconcile-payment"]');
+  var target = card.querySelector('.payment-history');
+  if (!button || button.disabled) return;
+  if (!window.confirm('Update this order’s Amount Paid and Payment Status using the sum of its recorded transactions? This will not add or delete transactions.')) return;
+  button.disabled = true;
+  button.textContent = 'Updating order summary…';
+  callApi('reconcilePaymentSummary', {passcode:this.getPasscode(), orderId:orderId})
+    .then(function (res) {
+      if (!res || res.status !== 'ok') {
+        button.disabled = false;
+        button.textContent = 'Update order summary from these transactions';
+        if (target) target.insertAdjacentHTML('afterbegin', '<p class="payment-verification-empty">' + escapeHtml((res && res.message) || 'Could not update the order summary.') + '</p>');
+        return;
+      }
+      var order = self.allOrders.find(function (item) { return orderKey(item) === orderId; });
+      if (order) {
+        order['Amount Paid'] = res.paid;
+        order['Payment Status'] = res.paymentStatus;
+        order['Payment Method'] = res.method || order['Payment Method'] || '';
+      }
+      var paidLabel = card.querySelector('.payment-paid-summary');
+      var balanceLabel = card.querySelector('.payment-balance-summary');
+      var statusLabel = card.querySelector('.payment-status-summary');
+      if (paidLabel) paidLabel.textContent = 'Paid after save: ' + formatMoney(res.paid);
+      if (balanceLabel) balanceLabel.textContent = 'Balance after save: ' + formatMoney(res.balance);
+      if (statusLabel) statusLabel.textContent = res.paymentStatus;
+      if (typeof window.jtUpdateOwnerOverview === 'function') window.jtUpdateOwnerOverview(self.allOrders);
+      self.loadPaymentHistory(card);
+    })
+    .catch(function () {
+      button.disabled = false;
+      button.textContent = 'Update order summary from these transactions';
+      if (target) target.textContent = 'The server response was not received. Refresh and verify the order before retrying.';
     });
 };
 
