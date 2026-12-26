@@ -1176,3 +1176,38 @@ main { padding: clamp(28px, 5vw, 58px) 0 84px; }
   .payment-state { padding: 13px 14px; }
   .payment-state strong { font-size: 22px; }
 }
+
+
+/* OWNER PAYMENT VERIFICATION */
+.btn-verify-payment {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  margin: 8px 8px 8px 0;
+  padding: 8px 13px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font: 600 11px var(--font-body);
+  cursor: pointer;
+}
+.btn-verify-payment:hover { border-color: var(--amber); }
+.btn-verify-payment:disabled { opacity: .6; cursor: wait; }
+.payment-verification {
+  display: grid;
+  gap: 7px;
+  margin: 10px 0 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  background: var(--page);
+}
+.payment-verification strong { font-size: 12px; }
+.payment-verification p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.payment-verification.is-matched { border-left: 3px solid #52745A; }
+.payment-verification.is-mismatch { border-left: 3px solid #A64B3F; }
+.payment-verification-totals { display: grid; gap: 5px; margin-top: 4px; }
+.payment-verification-totals span { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 10px; }
+.payment-verification-totals b { color: var(--text); font: 11px var(--font-mono); text-align: right; }
+.payment-history-heading { display: block; margin-top: 10px; font-size: 11px; }
+.payment-verification-empty { margin: 8px 0; color: var(--muted); font-size: 11px; }
