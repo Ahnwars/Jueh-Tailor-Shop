@@ -503,23 +503,48 @@ function handleRequest_(p, method) {
     if (!publicRequestCooldown_('lookup', lookupId + '|' + lookupContact, 3)) {
       return errorOut_('Please wait a few seconds before checking this order again.');
     }
-    var data = getOrdersSheet_().getDataRange().getValues();
+    var lookupSheet = getOrdersSheet_();
+    var data = lookupSheet.getDataRange().getValues();
+    var lookupHeaders = (data[0] || []).map(function (header) { return String(header || '').trim(); });
+    var lookupColumns = {
+      orderId: lookupHeaders.indexOf('OrderID'),
+      timestamp: lookupHeaders.indexOf('Timestamp'),
+      contact: lookupHeaders.indexOf('Contact'),
+      item: lookupHeaders.indexOf('Item Type'),
+      quantity: lookupHeaders.indexOf('Quantity'),
+      neededBy: lookupHeaders.indexOf('Needed By'),
+      status: lookupHeaders.indexOf('Status'),
+      ownerNote: lookupHeaders.indexOf('Owner Note'),
+      total: lookupHeaders.indexOf('Agreed Total'),
+      paid: lookupHeaders.indexOf('Amount Paid'),
+      paymentStatus: lookupHeaders.indexOf('Payment Status')
+    };
+    if (lookupColumns.orderId < 0 || lookupColumns.contact < 0 ||
+        lookupColumns.total < 0 || lookupColumns.paid < 0 || lookupColumns.paymentStatus < 0) {
+      return errorOut_('Order lookup is temporarily unavailable because required order fields are missing.');
+    }
     for (var r = 1; r < data.length; r++) {
       var row = data[r];
-      if (String(row[0]) === lookupId && normalizeContact_(row[3]) === lookupContact) {
+      if (String(row[lookupColumns.orderId]) === lookupId &&
+          normalizeContact_(row[lookupColumns.contact]) === lookupContact) {
+        var agreedTotal = Number(row[lookupColumns.total]) || 0;
+        var amountPaid = Number(row[lookupColumns.paid]) || 0;
+        var balance = Math.max(0, Math.round((agreedTotal - amountPaid) * 100) / 100);
+        var derivedPaymentStatus = agreedTotal <= 0 ? 'Quotation pending' :
+          balance <= 0 ? 'Paid' : amountPaid > 0 ? 'Partially paid' : 'Unpaid';
         return jsonOut_({
           status: 'ok',
           order: {
-            'OrderID': String(row[0] || ''),
-            'Timestamp': row[1] instanceof Date ? row[1].toISOString() : row[1],
-            'Item Type': row[4] || '',
-            'Quantity': row[5] || '',
-            'Needed By': row[8] || '',
-            'Status': row[10] || 'New',
-            'Owner Note': row[11] || '',
-            'Agreed Total': Number(row[14]) || 0,
-            'Amount Paid': Number(row[16]) || 0,
-            'Payment Status': String(row[17] || 'Unpaid')
+            'OrderID': String(row[lookupColumns.orderId] || ''),
+            'Timestamp': row[lookupColumns.timestamp] instanceof Date ? row[lookupColumns.timestamp].toISOString() : row[lookupColumns.timestamp],
+            'Item Type': row[lookupColumns.item] == null ? '' : row[lookupColumns.item],
+            'Quantity': row[lookupColumns.quantity] == null ? '' : row[lookupColumns.quantity],
+            'Needed By': row[lookupColumns.neededBy] == null ? '' : row[lookupColumns.neededBy],
+            'Status': row[lookupColumns.status] || 'New',
+            'Owner Note': row[lookupColumns.ownerNote] || '',
+            'Agreed Total': agreedTotal,
+            'Amount Paid': amountPaid,
+            'Payment Status': derivedPaymentStatus
           }
         });
       }
