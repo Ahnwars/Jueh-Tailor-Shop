@@ -300,6 +300,85 @@ function queueOrderStatusEmail_(contact, name, orderId, status, ownerNote) {
   );
 }
 
+function formatPaymentNoticeMoney_(value) {
+  return 'PHP ' + (Number(value) || 0).toLocaleString('en-PH', {
+    minimumFractionDigits: 2, maximumFractionDigits: 2
+  });
+}
+
+/**
+ * Sends one payment-verification notice through the customer's saved contact.
+ * Email is queued with a stable per-order dedupe key; phone contacts receive
+ * one TextBee attempt. Never sends email and SMS for the same verification.
+ */
+function sendPaymentVerifiedNotification_(order) {
+  var contact = normalizeContact_(order.contact);
+  var orderId = String(order.orderId || '').trim();
+  var name = String(order.name || 'Customer');
+  var total = Number(order.total) || 0;
+  var paid = Number(order.paid) || 0;
+  var balance = Math.max(0, Number(order.balance) || 0);
+  var paymentStatus = balance <= 0 ? 'Paid in full' : 'Partially paid';
+  var sentence = balance <= 0
+    ? 'Jueh Tailoring has reviewed and verified your payment. Your order is paid in full.'
+    : 'Jueh Tailoring has reviewed and verified your recorded payment. Your order is partially paid; the remaining balance is shown below.';
+  var details = 'Agreed total: ' + formatPaymentNoticeMoney_(total) +
+    '\nAmount recorded as paid: ' + formatPaymentNoticeMoney_(paid) +
+    '\nRemaining balance: ' + formatPaymentNoticeMoney_(balance);
+
+  if (isEmailContact_(contact)) {
+    var body = customerEmailText_(name, sentence, orderId, contact, paymentStatus, details);
+    var htmlBody = customerEmailHtml_(name, sentence, orderId, contact, paymentStatus, details);
+    var emailResult = queueEmailBestEffort_(
+      contact,
+      'Payment confirmation for your Jueh Tailoring order (' + orderId + ')',
+      body,
+      'payment-verified:' + orderId,
+      htmlBody
+    );
+    if (!emailResult.queued) {
+      return {
+        channel: 'Email',
+        status: 'Failed',
+        reason: String(emailResult.reason || 'email_queue_error'),
+        message: 'Payment was verified, but the email could not be queued.'
+      };
+    }
+    return {
+      channel: 'Email',
+      status: emailResult.alreadyQueued ? 'Already queued' : 'Queued',
+      message: emailResult.alreadyQueued
+        ? 'A payment confirmation email is already in the notification queue.'
+        : 'Payment confirmation email queued. It will be sent by the notification service.'
+    };
+  }
+
+  if (normalizeSmsPhone_(contact)) {
+    var trackUrl = buildCustomerTrackUrl_(orderId, contact);
+    var smsMessage = 'Jueh Tailoring: Your payment for order ' + orderId +
+      ' has been reviewed and verified. Status: ' + paymentStatus +
+      '. Paid: ' + formatPaymentNoticeMoney_(paid) +
+      '. Balance: ' + formatPaymentNoticeMoney_(balance) +
+      '. Track your order: ' + trackUrl;
+    var smsResult = sendTextBeeSms_(contact, smsMessage, orderId);
+    return {
+      channel: 'SMS',
+      status: smsResult.sent ? 'Accepted by SMS provider' : 'Failed',
+      reason: smsResult.reason || '',
+      message: smsResult.sent
+        ? 'Payment confirmation was accepted by the SMS provider.'
+        : 'Payment was verified, but the SMS could not be sent.'
+    };
+  }
+
+  return {
+    channel: 'None',
+    status: 'Not sent',
+    reason: 'No valid customer email or mobile number is saved.',
+    message: 'Payment was verified, but no valid customer contact was available.'
+  };
+}
+
 /**
  * Sends at most three emails per trigger execution. A row is claimed before
  * sending so overlapping triggers do not normally send the same row twice.
