@@ -1231,3 +1231,44 @@ main { padding: clamp(28px, 5vw, 58px) 0 84px; }
   margin: 6px 0 0;
   color: #405344;
 }
+
+
+/* Owner dashboard: separate verified-payment state */
+.payment-verification-control {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.payment-verification-state {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font: 700 10px var(--font-mono);
+  letter-spacing: .07em;
+}
+.payment-verification-state.is-verified {
+  border-color: #9eaf9e;
+  background: #f2f5f0;
+  color: #34503a;
+}
+.payment-verification-state.is-unverified {
+  background: var(--field, #f7f6f1);
+}
+.payment-verification-help,
+.payment-verification-feedback {
+  margin: 7px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+.payment-verification-control .btn-verify-payment {
+  width: 100%;
+  margin: 10px 0 0;
+}
+.payment-verification-control .btn-verify-payment:disabled {
+  opacity: .45;
+}
