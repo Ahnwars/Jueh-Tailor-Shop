@@ -23,7 +23,8 @@ var ORDER_HEADERS = [
   'OrderID', 'Timestamp', 'Name', 'Contact', 'Item Type', 'Quantity',
   'Sizes', 'Design Details', 'Needed By', 'Budget Range', 'Status', 'Owner Note',
   'Design File', 'Upload Token Hash', 'Agreed Total', 'Payment Method',
-  'Amount Paid', 'Payment Status'
+  'Amount Paid', 'Payment Status', 'Payment Verified', 'Payment Verified At',
+  'Payment Verified By', 'Payment Notice Status', 'Payment Notice Channel'
 ];
 var PAYMENT_SHEET = 'PaymentHistory';
 var PAYMENT_HEADERS = ['Timestamp', 'OrderID', 'Amount', 'Method', 'Reference', 'Recorded By'];
@@ -517,7 +518,9 @@ function handleRequest_(p, method) {
       ownerNote: lookupHeaders.indexOf('Owner Note'),
       total: lookupHeaders.indexOf('Agreed Total'),
       paid: lookupHeaders.indexOf('Amount Paid'),
-      paymentStatus: lookupHeaders.indexOf('Payment Status')
+      paymentStatus: lookupHeaders.indexOf('Payment Status'),
+      paymentVerified: lookupHeaders.indexOf('Payment Verified'),
+      paymentVerifiedAt: lookupHeaders.indexOf('Payment Verified At')
     };
     if (lookupColumns.orderId < 0 || lookupColumns.contact < 0 ||
         lookupColumns.total < 0 || lookupColumns.paid < 0 || lookupColumns.paymentStatus < 0) {
@@ -544,7 +547,9 @@ function handleRequest_(p, method) {
             'Owner Note': row[lookupColumns.ownerNote] || '',
             'Agreed Total': agreedTotal,
             'Amount Paid': amountPaid,
-            'Payment Status': derivedPaymentStatus
+            'Payment Status': derivedPaymentStatus,
+            'Payment Verified': String(row[lookupColumns.paymentVerified] || '').toLowerCase() === 'true',
+            'Payment Verified At': row[lookupColumns.paymentVerifiedAt] instanceof Date ? row[lookupColumns.paymentVerifiedAt].toISOString() : row[lookupColumns.paymentVerifiedAt] || ''
           }
         });
       }
@@ -805,6 +810,159 @@ function handleRequest_(p, method) {
     } finally {
       if (reconcileLocked) { try { reconcileLock.releaseLock(); } catch (ignoreReconcileLock) {} }
     }
+  }
+
+  if (action === 'markPaymentVerified') {
+    if (!isOwnerOrAdmin_(p.passcode)) return errorOut_('Invalid passcode.');
+    var verifyOrderId = String(p.orderId || '').trim();
+    if (!verifyOrderId || verifyOrderId.length > 80) return errorOut_('Invalid order ID.');
+
+    var verifyLock = LockService.getScriptLock();
+    var verifyLocked = false;
+    var verifyOrder = null;
+    var verifyExisting = false;
+    try {
+      verifyLock.waitLock(10000);
+      verifyLocked = true;
+      var verifySheet = getOrdersSheet_();
+      var verifyData = verifySheet.getDataRange().getValues();
+      var verifyHeaders = (verifyData[0] || []).map(function (h) { return String(h || '').trim(); });
+      var verifyCols = {
+        orderId: verifyHeaders.indexOf('OrderID'),
+        name: verifyHeaders.indexOf('Name'),
+        contact: verifyHeaders.indexOf('Contact'),
+        total: verifyHeaders.indexOf('Agreed Total'),
+        paid: verifyHeaders.indexOf('Amount Paid'),
+        verified: verifyHeaders.indexOf('Payment Verified') + 1,
+        verifiedAt: verifyHeaders.indexOf('Payment Verified At') + 1,
+        verifiedBy: verifyHeaders.indexOf('Payment Verified By') + 1,
+        noticeStatus: verifyHeaders.indexOf('Payment Notice Status') + 1,
+        noticeChannel: verifyHeaders.indexOf('Payment Notice Channel') + 1
+      };
+      if (verifyCols.orderId < 0 || verifyCols.name < 0 || verifyCols.contact < 0 ||
+          verifyCols.total < 0 || verifyCols.paid < 0 || verifyCols.verified < 1 ||
+          verifyCols.verifiedAt < 1 || verifyCols.verifiedBy < 1 ||
+          verifyCols.noticeStatus < 1 || verifyCols.noticeChannel < 1) {
+        return errorOut_('Payment verification fields are unavailable. Refresh the order and try again.');
+      }
+
+      var verifyRowNumber = -1;
+      for (var v = 1; v < verifyData.length; v++) {
+        if (String(verifyData[v][verifyCols.orderId]) === verifyOrderId) {
+          verifyRowNumber = v + 1;
+          break;
+        }
+      }
+      if (verifyRowNumber < 0) return errorOut_('Order not found.');
+
+      var verifyRow = verifyData[verifyRowNumber - 1];
+      var alreadyVerified = String(verifyRow[verifyCols.verified - 1]).toLowerCase() === 'true';
+      if (alreadyVerified) {
+        return jsonOut_({
+          status: 'ok',
+          alreadyVerified: true,
+          verifiedAt: verifyRow[verifyCols.verifiedAt - 1] instanceof Date
+            ? verifyRow[verifyCols.verifiedAt - 1].toISOString()
+            : verifyRow[verifyCols.verifiedAt - 1] || '',
+          notificationStatus: String(verifyRow[verifyCols.noticeStatus - 1] || 'Not recorded'),
+          notificationChannel: String(verifyRow[verifyCols.noticeChannel - 1] || '')
+        });
+      }
+
+      var totalCents = Math.round((Number(verifyRow[verifyCols.total]) || 0) * 100);
+      var paidCents = Math.round((Number(verifyRow[verifyCols.paid]) || 0) * 100);
+      if (totalCents <= 0) return errorOut_('Save the agreed order total before verifying a payment.');
+      if (paidCents <= 0) return errorOut_('No payment has been recorded for this order yet.');
+      if (paidCents > totalCents) return errorOut_('The recorded payment exceeds the agreed total. Review the order before verifying.');
+
+      // Require the transaction ledger to agree with the order summary. The
+      // owner should reconcile mismatches in the dashboard before verification.
+      var verifyHistorySheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(PAYMENT_SHEET);
+      if (!verifyHistorySheet || verifyHistorySheet.getLastRow() < 2) {
+        return errorOut_('No payment transactions were found. Record the payment in the owner dashboard before verifying.');
+      }
+      var verifyHistoryRows = verifyHistorySheet.getDataRange().getValues();
+      var verifyHistoryCents = 0;
+      var verifyHistoryCount = 0;
+      for (var vh = 1; vh < verifyHistoryRows.length; vh++) {
+        if (String(verifyHistoryRows[vh][1]) !== verifyOrderId) continue;
+        verifyHistoryCents += Math.round((Number(verifyHistoryRows[vh][2]) || 0) * 100);
+        verifyHistoryCount++;
+      }
+      if (!verifyHistoryCount || verifyHistoryCents !== paidCents) {
+        return errorOut_('Payment records do not match the order summary. Select Verify payment records and reconcile the discrepancy first.');
+      }
+
+      var verifiedAt = new Date();
+      var verifiedBy = isAdmin_(p.passcode) ? 'Admin' : 'Owner';
+      verifySheet.getRange(verifyRowNumber, verifyCols.verified).setValue(true);
+      verifySheet.getRange(verifyRowNumber, verifyCols.verifiedAt).setValue(verifiedAt);
+      verifySheet.getRange(verifyRowNumber, verifyCols.verifiedBy).setValue(verifiedBy);
+      verifySheet.getRange(verifyRowNumber, verifyCols.noticeStatus).setValue('Processing');
+      verifySheet.getRange(verifyRowNumber, verifyCols.noticeChannel).setValue('');
+      SpreadsheetApp.flush();
+
+      verifyOrder = {
+        orderId: verifyOrderId,
+        name: String(verifyRow[verifyCols.name] || 'Customer'),
+        contact: normalizeContact_(verifyRow[verifyCols.contact]),
+        total: totalCents / 100,
+        paid: paidCents / 100,
+        balance: (totalCents - paidCents) / 100,
+        paymentStatus: paidCents >= totalCents ? 'Paid in full' : 'Partially paid'
+      };
+    } catch (verifyErr) {
+      Logger.log('Payment verification failed for ' + verifyOrderId + ': ' + verifyErr.message);
+      return errorOut_('Payment verification could not be saved. Refresh the order and check its status before trying again.');
+    } finally {
+      if (verifyLocked) { try { verifyLock.releaseLock(); } catch (ignoreVerifyLock) {} }
+    }
+
+    // The verified flag is saved before contacting a provider. A repeated click
+    // cannot send another notice. Email uses the durable queue; phone contacts
+    // receive one TextBee attempt. Neither channel sends both messages.
+    var noticeResult = {channel:'None', status:'Not sent', reason:'No usable customer contact.'};
+    try {
+      noticeResult = sendPaymentVerifiedNotification_(verifyOrder);
+    } catch (noticeErr) {
+      Logger.log('Payment verification notice failed for ' + verifyOrderId + ': ' + noticeErr.message);
+      noticeResult = {channel:'None', status:'Failed', reason:'Notification service error.'};
+    }
+
+    var savedNoticeStatus = String(noticeResult.status || 'Not sent');
+    var savedNoticeChannel = String(noticeResult.channel || 'None');
+    var noticeLock = LockService.getScriptLock();
+    var noticeLocked = false;
+    try {
+      noticeLock.waitLock(10000);
+      noticeLocked = true;
+      var noticeSheet = getOrdersSheet_();
+      var noticeData = noticeSheet.getDataRange().getValues();
+      var noticeHeaders = (noticeData[0] || []).map(function (h) { return String(h || '').trim(); });
+      var noticeIdCol = noticeHeaders.indexOf('OrderID');
+      var noticeStatusCol = noticeHeaders.indexOf('Payment Notice Status') + 1;
+      var noticeChannelCol = noticeHeaders.indexOf('Payment Notice Channel') + 1;
+      for (var ns = 1; ns < noticeData.length; ns++) {
+        if (String(noticeData[ns][noticeIdCol]) !== verifyOrderId) continue;
+        noticeSheet.getRange(ns + 1, noticeStatusCol).setValue(savedNoticeStatus);
+        noticeSheet.getRange(ns + 1, noticeChannelCol).setValue(savedNoticeChannel);
+        break;
+      }
+      SpreadsheetApp.flush();
+    } catch (noticeSaveErr) {
+      Logger.log('Could not save payment notification state for ' + verifyOrderId + ': ' + noticeSaveErr.message);
+    } finally {
+      if (noticeLocked) { try { noticeLock.releaseLock(); } catch (ignoreNoticeLock) {} }
+    }
+
+    return jsonOut_({
+      status:'ok',
+      alreadyVerified:false,
+      verifiedAt: new Date().toISOString(),
+      notificationStatus:savedNoticeStatus,
+      notificationChannel:savedNoticeChannel,
+      notificationMessage:String(noticeResult.message || '')
+    });
   }
 
   if (action === 'getPaymentHistory') {
