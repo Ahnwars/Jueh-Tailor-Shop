@@ -5,7 +5,7 @@
  */
 
 const SHEETS_WEBAPP_URL =
-  'https://script.google.com/macros/s/AKfycbw4MQZvwJFQWCCh6qSz9WmFHO2agoXGAF1DzK2C7dHN0wUyqOp4GGfYFFXQyFCH2_Gz/exec';
+  'https://script.google.com/macros/s/AKfycbw48vePSiS__slgUh4E93eYxKfNCwSPxpqefuMRvTh1bS762MMMIJpXXeoNrIgFA7wO/exec';
 
 // Also expose on window so other scripts (home.js uploadDesignFile) can reach it
 window.SHEETS_WEBAPP_URL = SHEETS_WEBAPP_URL;
@@ -145,7 +145,7 @@ function escapeHtml(value) {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
+    .replace(/\"/g, '&quot;')
     .replace(/'/g, '&#39;');
 }
 
