@@ -410,13 +410,13 @@ OrderBoard.prototype.recordPayment = function (card) {
       '<strong class="payment-status-summary">' + escapeHtml(res.paymentStatus) + '</strong>';
     amountInput.value = '';
     referenceInput.value = '';
-    feedback.textContent = amount > 0 ? 'Payment recorded. Verify the entry in the PaymentHistory sheet.' : 'Quotation saved. No payment has been recorded.';
+    feedback.textContent = amount > 0 ? 'Payment recorded. The transaction is shown below under Verify payment records.' : 'Quotation saved. No payment has been recorded.';
     if (typeof window.jtUpdateOwnerOverview === 'function') window.jtUpdateOwnerOverview(self.allOrders);
     self.loadPaymentHistory(card);
   }).catch(function () {
     button.disabled = false;
     button.textContent = 'Save quote / record payment';
-    feedback.textContent = 'The response was not received. Check PaymentHistory before retrying to avoid duplicate entries.';
+    feedback.textContent = 'The response was not received. Select Verify payment records below before retrying to avoid a duplicate entry.';
   });
 };
 
