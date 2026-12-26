@@ -201,7 +201,7 @@ function queueEmail_(to, subject, body, dedupeKey, htmlBody) {
 
     sheet.appendRow([
       Utilities.getUuid(), storedKey, new Date(), safeText_(recipient, 150),
-      safeText_(String(subject || 'Jueh Tailoring update').replace(/[\\r\\n]+/g, ' '), 180),
+      safeText_(String(subject || 'Jueh Tailoring update').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim(), 180),
       safeText_(body || '', 10000), 'Pending', 0, new Date(), '', '', '',
       String(htmlBody || '').slice(0, 20000)
     ]);
@@ -336,6 +336,21 @@ function sendPaymentVerifiedNotification_(order) {
       'payment-verified:' + orderId,
       htmlBody
     );
+    if (String(emailResult.status || '') === 'Failed') {
+      return {
+        channel: 'Email',
+        status: 'Failed',
+        reason: 'previous_attempt_failed',
+        message: 'The payment confirmation email previously failed. Contact the customer directly; automatic resend is blocked to avoid duplicate emails.'
+      };
+    }
+    if (String(emailResult.status || '') === 'Sent') {
+      return {
+        channel: 'Email',
+        status: 'Sent',
+        message: 'The payment confirmation email was already sent.'
+      };
+    }
     if (!emailResult.queued) {
       return {
         channel: 'Email',
@@ -348,7 +363,7 @@ function sendPaymentVerifiedNotification_(order) {
       channel: 'Email',
       status: emailResult.alreadyQueued ? 'Already queued' : 'Queued',
       message: emailResult.alreadyQueued
-        ? 'A payment confirmation email is already in the notification queue.'
+        ? 'A payment confirmation email is already pending or being processed.'
         : 'Payment confirmation email queued. It will be sent by the notification service.'
     };
   }
@@ -405,7 +420,8 @@ function processEmailQueue() {
         to: job.to,
         subject: job.subject,
         body: job.body,
-        name: 'Jueh Tailoring'
+        name: 'Jueh Tailoring',
+        replyTo: JT_SHOP_EMAIL_
       };
       if (job.htmlBody) emailOptions.htmlBody = job.htmlBody;
       MailApp.sendEmail(emailOptions);
