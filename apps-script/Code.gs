@@ -722,6 +722,66 @@ function handleRequest_(p, method) {
     }
   }
 
+  if (action === 'reconcilePaymentSummary') {
+    if (!isOwnerOrAdmin_(p.passcode)) return errorOut_('Invalid passcode.');
+    var reconcileId = String(p.orderId || '').trim();
+    if (!reconcileId || reconcileId.length > 80) return errorOut_('Invalid order ID.');
+    var reconcileLock = LockService.getScriptLock();
+    var reconcileLocked = false;
+    try {
+      reconcileLock.waitLock(10000);
+      reconcileLocked = true;
+      var reconcileSheet = getOrdersSheet_();
+      var reconcileData = reconcileSheet.getDataRange().getValues();
+      var reconcileHeaders = (reconcileData[0] || []).map(function (h) { return String(h || '').trim(); });
+      var idCol = reconcileHeaders.indexOf('OrderID');
+      var totalCol = reconcileHeaders.indexOf('Agreed Total') + 1;
+      var methodCol = reconcileHeaders.indexOf('Payment Method') + 1;
+      var paidCol = reconcileHeaders.indexOf('Amount Paid') + 1;
+      var statusCol = reconcileHeaders.indexOf('Payment Status') + 1;
+      if (idCol < 0 || totalCol < 1 || methodCol < 1 || paidCol < 1 || statusCol < 1) return errorOut_('Required payment columns are missing.');
+      var targetRow = -1;
+      for (var ri = 1; ri < reconcileData.length; ri++) {
+        if (String(reconcileData[ri][idCol]) === reconcileId) { targetRow = ri + 1; break; }
+      }
+      if (targetRow < 0) return errorOut_('Order not found.');
+      var historySheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(PAYMENT_SHEET);
+      if (!historySheet || historySheet.getLastRow() < 2) return errorOut_('No payment transactions are recorded for this order.');
+      var historyRows = historySheet.getDataRange().getValues();
+      var sumCents = 0;
+      var methods = {};
+      var count = 0;
+      for (var hi = 1; hi < historyRows.length; hi++) {
+        if (String(historyRows[hi][1]) !== reconcileId) continue;
+        var cents = Math.round((Number(historyRows[hi][2]) || 0) * 100);
+        if (cents < 0) return errorOut_('A transaction has an invalid negative amount.');
+        sumCents += cents;
+        var transactionMethod = String(historyRows[hi][3] || '').trim();
+        if (transactionMethod) methods[transactionMethod] = true;
+        count++;
+      }
+      if (!count) return errorOut_('No payment transactions are recorded for this order.');
+      var totalCents = Math.round((Number(reconcileData[targetRow - 1][totalCol - 1]) || 0) * 100);
+      if (totalCents <= 0) return errorOut_('Save the agreed total before reconciling payments.');
+      if (sumCents > totalCents) return errorOut_('Recorded transactions exceed the agreed total. Review this order manually; no changes were made.');
+      var paid = sumCents / 100;
+      var balance = (totalCents - sumCents) / 100;
+      var paymentStatus = balance === 0 ? 'Paid' : paid > 0 ? 'Partially paid' : 'Unpaid';
+      var methodNames = Object.keys(methods);
+      var method = methodNames.length === 1 ? methodNames[0] : methodNames.length > 1 ? 'Mixed' : '';
+      reconcileSheet.getRange(targetRow, paidCol).setValue(paid);
+      reconcileSheet.getRange(targetRow, statusCol).setValue(paymentStatus);
+      if (method) reconcileSheet.getRange(targetRow, methodCol).setValue(method);
+      SpreadsheetApp.flush();
+      return jsonOut_({status:'ok', total:totalCents / 100, paid:paid, balance:balance, paymentStatus:paymentStatus, method:method, transactionCount:count});
+    } catch (reconcileErr) {
+      Logger.log('Payment reconciliation error for ' + reconcileId + ': ' + reconcileErr.message);
+      return errorOut_('Could not reconcile this order. No further action should be taken until the order is checked.');
+    } finally {
+      if (reconcileLocked) { try { reconcileLock.releaseLock(); } catch (ignoreReconcileLock) {} }
+    }
+  }
+
   if (action === 'getPaymentHistory') {
     if (!isOwnerOrAdmin_(p.passcode)) return errorOut_('Invalid passcode.');
     var historyId = String(p.orderId || '').trim();
