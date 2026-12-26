@@ -144,6 +144,8 @@ document.addEventListener('DOMContentLoaded', function () {
     var stateTitle = document.getElementById('payment-state-title');
     var stateDetail = document.getElementById('payment-state-detail');
     var summary = document.getElementById('payment-summary-text');
+    var verifiedBanner = document.getElementById('payment-verification-banner');
+    var verifiedDetail = document.getElementById('payment-verification-detail');
     var totalCents = Math.max(0, Math.round((Number(order['Agreed Total']) || 0) * 100));
     var paidCents = Math.max(0, Math.round((Number(order['Amount Paid']) || 0) * 100));
     var balanceCents = Math.max(0, totalCents - paidCents);
@@ -151,6 +153,24 @@ document.addEventListener('DOMContentLoaded', function () {
     var paid = paidCents / 100;
     var balance = balanceCents / 100;
     var status = String(order['Payment Status'] || 'Unpaid');
+    var isPaymentVerified = order['Payment Verified'] === true ||
+      String(order['Payment Verified'] || '').toLowerCase() === 'true';
+
+    if (verifiedBanner) {
+      if (isPaymentVerified) {
+        verifiedBanner.classList.remove('hidden');
+        if (verifiedDetail) {
+          var verifiedAt = order['Payment Verified At']
+            ? ' on ' + formatDate(order['Payment Verified At'])
+            : '';
+          verifiedDetail.textContent = 'Jueh Tailoring has reviewed and verified the recorded payment' +
+            verifiedAt + '. This confirmation is separate from whether the order is paid in full.';
+        }
+      } else {
+        verifiedBanner.classList.add('hidden');
+        if (verifiedDetail) verifiedDetail.textContent = '';
+      }
+    }
 
     if (stateBox && stateTitle && stateDetail) {
       stateBox.classList.remove('hidden', 'is-paid', 'is-partial', 'is-pending');
