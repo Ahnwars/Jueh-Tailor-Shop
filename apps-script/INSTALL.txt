@@ -40,6 +40,10 @@ NOTIFICATIONS
   preserved. Do not rename headers, delete rows, or expose the sheet to customers.
 - TextBee HTTP success means the provider accepted the request, not confirmed
   handset delivery. Keep the API key in Script Properties, never in frontend code.
+- Public order forms include a hidden honeypot field. The backend rejects
+  submissions that fill it and applies a one-minute cooldown per normalized
+  contact. These are basic controls, not a substitute for IP-based protection
+  or a managed anti-bot service if targeted abuse becomes a problem.
 
 INSTALL
 1. Open the existing Apps Script project connected to the Jueh Tailoring sheet.
