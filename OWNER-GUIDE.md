@@ -9,7 +9,7 @@ This guide describes the website workflow. It does not replace practical trainin
 4. Set the shop-approved date in **Confirmed deadline** on the order card, then select **Confirm / update deadline**. This sends a customer email when an email address is saved.
 5. Update the confirmed deadline and notify the customer promptly if the schedule changes.
 6. A submitted form is an inquiry, not automatic acceptance of an order.
-4. Keep the Order ID with the customer conversation.
+7. Keep the Order ID with the customer conversation.
 
 ## Review and update an order
 1. Open `owner.html` and sign in with the owner passcode.
