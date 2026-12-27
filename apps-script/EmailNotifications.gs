@@ -200,7 +200,14 @@ function queueEmail_(to, subject, body, dedupeKey, htmlBody) {
       if (match) {
         var existingRow = match.getRow();
         var existingStatus = String(sheet.getRange(existingRow, 7).getValue() || '');
-        return { queued: true, alreadyQueued: true, status: existingStatus };
+        var isActiveQueueJob = ['Pending', 'Retry', 'Sending'].indexOf(existingStatus) !== -1;
+        return {
+          queued: isActiveQueueJob,
+          alreadyQueued: true,
+          status: existingStatus,
+          reason: existingStatus === 'Failed' ? 'previous_attempt_failed' :
+            existingStatus === 'Sent' ? 'already_sent' : ''
+        };
       }
     }
 
