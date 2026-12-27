@@ -9,6 +9,9 @@ It checks:
 - Duplicate HTML IDs and missing local `href` / `src` targets.
 - Presence of the configured Apps Script endpoint and the payment-verification action in both frontend and backend.
 - Presence of the email-queue trigger installer and protection against the known subject-sanitizer regression.
+- Payment-recording email wiring for partial payments and paid-in-full receipts.
+- Owner-confirmed deadline handling, customer lookup display, and deadline email wiring.
+- Per-recipient email cooldown and rolling daily notification limit.
 
 These checks are source-level checks. They do not call the live Apps Script service, send an email, or exercise the website in a real browser.
 
