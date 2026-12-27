@@ -282,6 +282,14 @@ function queuePaymentRecordedEmail_(payment) {
     'payment-recorded:' + orderId + ':' + Math.round(paid * 100),
     customerEmailHtml_(name, sentence, orderId, contact, paymentStatus, details)
   );
+  if (result.status === 'Failed') {
+    return { channel: 'Email', queued: false, status: 'Failed', reason: 'previous_attempt_failed',
+      message: 'The payment email previously failed. Review EmailQueue and contact the customer directly; automatic resend is blocked.' };
+  }
+  if (result.status === 'Sent') {
+    return { channel: 'Email', queued: false, alreadySent: true, status: 'Sent',
+      message: 'The payment update email was already sent.' };
+  }
   return {
     channel: 'Email',
     queued: !!result.queued,
@@ -289,7 +297,7 @@ function queuePaymentRecordedEmail_(payment) {
     status: result.status || (result.queued ? 'Queued' : 'Failed'),
     reason: result.reason || '',
     message: result.queued
-      ? (result.alreadyQueued ? 'This payment update is already queued or was previously sent.' : 'Payment update email queued; delivery is pending.')
+      ? (result.alreadyQueued ? 'This payment update is already pending in the email queue.' : 'Payment update email queued; delivery is pending.')
       : 'Payment was recorded, but the customer email was not queued.'
   };
 }
@@ -317,6 +325,14 @@ function queueDeadlineConfirmedEmail_(deadline) {
     'deadline-confirmed:' + orderId + ':' + eventKey,
     customerEmailHtml_(name, sentence, orderId, contact, 'Deadline confirmed', details)
   );
+  if (result.status === 'Failed') {
+    return { channel: 'Email', queued: false, status: 'Failed', reason: 'previous_attempt_failed',
+      message: 'The deadline notice previously failed. Review EmailQueue and contact the customer directly; automatic resend is blocked.' };
+  }
+  if (result.status === 'Sent') {
+    return { channel: 'Email', queued: false, alreadySent: true, status: 'Sent',
+      message: 'The deadline notice was already sent.' };
+  }
   return {
     channel: 'Email',
     queued: !!result.queued,
@@ -324,7 +340,7 @@ function queueDeadlineConfirmedEmail_(deadline) {
     status: result.status || (result.queued ? 'Queued' : 'Failed'),
     reason: result.reason || '',
     message: result.queued
-      ? (result.alreadyQueued ? 'This deadline notice is already queued or was previously sent.' : 'Deadline confirmation email queued; delivery is pending.')
+      ? (result.alreadyQueued ? 'This deadline notice is already pending in the email queue.' : 'Deadline confirmation email queued; delivery is pending.')
       : 'The deadline was saved, but the customer email was not queued.'
   };
 }
