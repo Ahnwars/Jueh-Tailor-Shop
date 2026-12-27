@@ -28,8 +28,15 @@ These checks are source-level checks. They do not call the live Apps Script serv
 - [ ] Confirm status and note changes appear in OrderActivity.
 - [ ] Confirm order email and status email queue behavior, including failed jobs.
 - [ ] Confirm email Reply-To and shop contact information.
-- [ ] Record a test payment, reconcile it against PaymentHistory, then verify it.
-- [ ] Confirm the customer lookup shows PAYMENT VERIFIED separately from Paid / Partially Paid.
+- [ ] Submit an order with a requested date; confirm the first email labels it as requested and pending shop confirmation.
+- [ ] Set a confirmed deadline in the owner order card; confirm it appears in customer lookup and one deadline email is queued.
+- [ ] Save the same confirmed deadline again; confirm no duplicate email is queued.
+- [ ] Change the confirmed deadline; confirm one update email is queued.
+- [ ] Record a partial payment, reconcile it against PaymentHistory, and confirm the customer receives a partial-payment email with the remaining balance.
+- [ ] Record the remaining amount and confirm a paid-in-full receipt email is queued.
+- [ ] Confirm quote-only saves (zero payment) do not send a payment email.
+- [ ] Confirm repeated notification events are deduplicated and recipient throttling defers rather than discards excess emails.
+- [ ] Verify the customer lookup shows PAYMENT VERIFIED separately from Paid / Partially Paid.
 - [ ] Confirm only one customer payment-verification notice is queued/sent.
 
 ## Owner workflow — manual sign-off required
