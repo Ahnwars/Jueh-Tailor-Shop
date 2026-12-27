@@ -29,6 +29,11 @@ NOTIFICATIONS
   backoff, up to four attempts. Review Pending, Retry, Sent and Failed jobs in
   the EmailQueue sheet. Sent means MailApp accepted the send request; it does
   not prove inbox placement or that the customer read the message.
+- Emails are event-based, not promotional. Dedupe keys prevent repeated notices
+  for the same payment balance, deadline event or order event. The worker waits
+  at least two minutes between messages to the same recipient and caps delivery
+  at eight messages per recipient in a rolling 24-hour window. Extra jobs remain
+  queued and are sent when the recipient is eligible again.
 - EmailQueue is created and hidden automatically for convenience. Hidden is
   not access control: restrict spreadsheet editor access to trusted shop staff.
   The script appends HtmlBody in column M when needed; existing queue rows are
