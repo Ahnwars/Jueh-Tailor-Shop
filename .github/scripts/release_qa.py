@@ -123,6 +123,13 @@ if lookup.exists():
     if "Confirmed deadline" not in customer_lookup:
         errors.append("Customer lookup does not display the confirmed deadline.")
 
+if backend.exists() and (ROOT / "index.html").exists() and (ROOT / "js" / "home.js").exists():
+    server = backend.read_text(encoding="utf-8")
+    page = (ROOT / "index.html").read_text(encoding="utf-8")
+    form_js = (ROOT / "js" / "home.js").read_text(encoding="utf-8")
+    if 'id="website"' not in page or "website:" not in form_js or "p.website" not in server:
+        errors.append("Public order form honeypot is not wired through to the backend.")
+
 if errors:
     print("Release QA failed:")
     for error in errors:
