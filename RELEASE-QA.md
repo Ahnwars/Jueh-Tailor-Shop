@@ -87,4 +87,6 @@ These checks are source-level checks. They do not call the live Apps Script serv
 - Public order lookup and recovery use per-input cooldowns. They are not IP-based rate limits and do not stop distributed guessing.
 - Prefilled tracking URLs contain the Order ID and customer contact in the query string. The lookup page removes those values from the visible URL after reading them, but the original link itself remains sensitive and must not be posted publicly.
 - The email queue retries failed sends up to four attempts. A rare interruption after MailApp accepts a message but before the queue row is marked Sent can result in a duplicate retry.
+- Customer and owner transactional email is deduplicated by event. The worker sends at most one email to the same recipient every two minutes and no more than eight in a rolling 24-hour window; excess jobs remain queued with a future NextAttemptAt rather than being discarded.
+- These controls reduce accidental bursts but cannot guarantee inbox placement or prevent a recipient's mail provider from classifying messages as spam.
 - Payment verification is separate from payment completion. The backend checks that the recorded payment summary matches the transaction ledger before marking it verified.
