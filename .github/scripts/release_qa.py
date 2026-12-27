@@ -127,8 +127,12 @@ if backend.exists() and (ROOT / "index.html").exists() and (ROOT / "js" / "home.
     server = backend.read_text(encoding="utf-8")
     page = (ROOT / "index.html").read_text(encoding="utf-8")
     form_js = (ROOT / "js" / "home.js").read_text(encoding="utf-8")
+    home_css = ROOT / "css" / "home.css"
+    home_style = home_css.read_text(encoding="utf-8") if home_css.exists() else ""
     if 'id="website"' not in page or "website:" not in form_js or "p.website" not in server:
         errors.append("Public order form honeypot is not wired through to the backend.")
+    if ".form-honeypot" not in home_style:
+        errors.append("Public order form honeypot is not hidden by the homepage stylesheet.")
 
 if errors:
     print("Release QA failed:")
