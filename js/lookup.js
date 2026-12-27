@@ -82,6 +82,12 @@ document.addEventListener('DOMContentLoaded', function () {
         badgeWrap.innerHTML = '<span class="badge ' + badgeClass + '">' + escapeHtml(status) + '</span>';
         var statusExplainer = document.getElementById('status-explainer');
         if (statusExplainer) statusExplainer.textContent = statusDescription(status);
+        detailGrid.innerHTML =
+          detailRow('Item', res.order['Item Type']) +
+          detailRow('Quantity', String(res.order['Quantity'] || '—')) +
+          detailRow('Ordered on', formatDate(res.order['Timestamp'])) +
+          detailRow('Requested by', formatDay(res.order['Needed By'])) +
+          detailRow('Confirmed deadline', res.order['Confirmed Deadline'] ? formatDay(res.order['Confirmed Deadline']) : 'Not yet confirmed');
         if (res.order['Owner Note']) {
           noteBox.classList.remove('hidden');
           noteText.textContent = res.order['Owner Note'];
