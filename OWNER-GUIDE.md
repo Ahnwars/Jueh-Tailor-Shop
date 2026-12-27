@@ -16,6 +16,12 @@ This guide describes the website workflow. It does not replace practical trainin
 5. Update status accurately: New = awaiting review; Ongoing = accepted and in production; Done = complete and ready for agreed handover.
 6. Use customer notes for concise, non-sensitive updates.
 
+## Owner and administrator access
+- The owner passcode opens the owner dashboard for order handling and payment records.
+- The separate admin passcode opens the admin dashboard and is required to change whether the public site accepts new orders.
+- The site-availability restriction is enforced by the Apps Script backend, not only by hiding or disabling a control in the page.
+- Do not share either passcode with customers. Give the admin passcode only to the person responsible for site availability and administration.
+
 ## Forgot Order ID requests
 The public tracking page no longer reveals matching orders from a name and contact search. Customers can submit a private recovery request instead.
 
