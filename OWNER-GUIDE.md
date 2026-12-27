@@ -42,8 +42,13 @@ An owner email alert is queued when `OWNER_NOTIFY_EMAIL` is configured. The requ
 - Never ask customers for passwords, payment PINs or one-time codes.
 - Verify payments using the shop's own records.
 
+## Payment emails
+- When a payment is recorded, an email customer receives a payment receipt update showing the latest amount, total paid, remaining balance and whether the order is partially paid or paid in full.
+- A payment-recorded email is not the same as the separate **Mark payment as verified** action. Verify only after checking the real receipt or cash record and reconciling PaymentHistory.
+- Saving a quotation without recording a payment does not send a payment email.
+
 ## Email queue
-The email queue is separate from order submission. Pending and Retry are waiting; Sent means MailApp accepted the send request, not that the customer read it; Failed requires manual follow-up. Review the EmailQueue sheet regularly.
+The email queue is separate from order submission. Pending and Retry are waiting; Sent means MailApp accepted the send request, not that the customer read it; Failed requires manual follow-up. Review the EmailQueue sheet regularly. Notices are deduplicated by event and throttled to no more than one email to the same recipient every two minutes and eight per rolling 24 hours. Excess messages stay queued; do not create manual duplicate rows.
 
 ## Customer email and SMS notifications
 - Email orders submitted with an email address receive an HTML confirmation containing the Order ID, the email address used, and a tracking link that pre-fills both tracking fields.
