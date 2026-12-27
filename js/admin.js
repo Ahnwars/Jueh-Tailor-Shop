@@ -91,6 +91,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         isAdmin = false;
         apiPasscode = passcode;
+        ownerInput.value = '';
         enterDashboard(res.orders || []);
       })
       .catch(function () {
@@ -123,6 +124,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         isAdmin = true;
         apiPasscode = passcode;
+        adminInput.value = '';
         enterDashboard(res.orders || []);
       })
       .catch(function () {
