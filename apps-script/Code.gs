@@ -438,6 +438,10 @@ function handleRequest_(p, method) {
     if (!validContact_(contact)) return errorOut_('Enter a valid phone number or email.');
     if (!itemType || itemType.length > 100) return errorOut_('Select a valid item type.');
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > 1000) return errorOut_('Quantity must be between 1 and 1000.');
+    var requestedDeadline = String(p.deadline || '').trim();
+    if (requestedDeadline && !isIsoDateString_(requestedDeadline)) {
+      return errorOut_('Choose a valid needed-by date.');
+    }
 
     var cacheKey = 'new_order_' + hashToken_(normalizeContact_(contact)).slice(0, 40);
     var cache = null;
@@ -468,7 +472,7 @@ function handleRequest_(p, method) {
       ordersSheet.appendRow([
         orderId, new Date(), safeText_(name, 100), storedContact,
         safeText_(itemType, 100), quantity, safeText_(p.sizes, 500),
-        safeText_(p.details, 1500), safeText_(p.deadline, 20),
+        safeText_(p.details, 1500), requestedDeadline,
         safeText_(p.budget, 100), 'New', '', '', hashToken_(uploadToken)
       ]);
       // The cache is only a duplicate-submission guard. A cache outage must
@@ -489,7 +493,7 @@ function handleRequest_(p, method) {
     try {
       emailNotifications = queueOrderCreatedEmails_({
         name: name, contact: contact, itemType: itemType,
-        quantity: quantity, orderId: orderId, deadline: safeText_(p.deadline, 20)
+        quantity: quantity, orderId: orderId, deadline: requestedDeadline
       });
     } catch (emailErr) {
       Logger.log('Order email enqueue warning for ' + orderId + ': ' + emailErr.message);
