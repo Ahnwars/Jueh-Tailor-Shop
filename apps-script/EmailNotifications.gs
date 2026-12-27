@@ -232,7 +232,7 @@ function queueEmailBestEffort_(to, subject, body, dedupeKey, htmlBody) {
 
 function formatEmailDeadline_(value) {
   var raw = String(value || '').trim();
-  var match = raw.match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);
+  var match = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!match) return raw;
   var year = Number(match[1]);
   var month = Number(match[2]);
@@ -259,13 +259,13 @@ function queuePaymentRecordedEmail_(payment) {
     ? 'We have recorded your latest payment. According to the shop records, your order is now paid in full.'
     : 'We have recorded your latest payment. Your order is partially paid, and the remaining balance is shown below.';
   var details = 'Latest payment recorded: ' + formatPaymentNoticeMoney_(amount) +
-    '\\nAgreed total: ' + formatPaymentNoticeMoney_(total) +
-    '\\nTotal paid to date: ' + formatPaymentNoticeMoney_(paid) +
-    '\\nRemaining balance: ' + formatPaymentNoticeMoney_(balance) +
-    '\\nPayment status: ' + paymentStatus +
-    '\\nThis message confirms the amount recorded by the shop. It is not a separate payment verification.';
+    '\nAgreed total: ' + formatPaymentNoticeMoney_(total) +
+    '\nTotal paid to date: ' + formatPaymentNoticeMoney_(paid) +
+    '\nRemaining balance: ' + formatPaymentNoticeMoney_(balance) +
+    '\nPayment status: ' + paymentStatus +
+    '\nThis message confirms the amount recorded by the shop. It is not a separate payment verification.';
   if (payment.confirmedDeadline) {
-    details += '\\nConfirmed deadline: ' + formatEmailDeadline_(payment.confirmedDeadline);
+    details += '\nConfirmed deadline: ' + formatEmailDeadline_(payment.confirmedDeadline);
   }
 
   var result = queueEmailBestEffort_(
@@ -299,8 +299,8 @@ function queueDeadlineConfirmedEmail_(deadline) {
     ? 'The shop has updated the confirmed deadline for your order.'
     : 'The shop has confirmed the target deadline for your order.';
   var details = 'Confirmed deadline: ' + displayDeadline +
-    (previous ? '\\nPrevious confirmed deadline: ' + formatEmailDeadline_(previous) : '') +
-    '\\nPlease contact Jueh Tailoring as soon as possible if this date creates a scheduling issue.';
+    (previous ? '\nPrevious confirmed deadline: ' + formatEmailDeadline_(previous) : '') +
+    '\nPlease contact Jueh Tailoring as soon as possible if this date creates a scheduling issue.';
   var eventKey = String(deadline.eventKey || deadline.deadline || '').trim();
 
   var result = queueEmailBestEffort_(
