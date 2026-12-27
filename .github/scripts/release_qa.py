@@ -56,6 +56,7 @@ for page in HTML_FILES:
 common = ROOT / "js" / "common.js"
 orders = ROOT / "js" / "orders.js"
 backend = ROOT / "apps-script" / "Code.gs"
+admin = ROOT / "js" / "admin.js"
 email = ROOT / "apps-script" / "EmailNotifications.gs"
 
 for required in (common, orders, backend, email):
@@ -75,12 +76,25 @@ if orders.exists() and backend.exists():
     if "markPaymentVerified" not in frontend or "markPaymentVerified" not in server:
         errors.append("Payment verification action is not present in both frontend and backend.")
 
+if admin.exists() and backend.exists():
+    admin_frontend = admin.read_text(encoding="utf-8")
+    server = backend.read_text(encoding="utf-8")
+    if "callApi('getAdminOrders'" not in admin_frontend or "action === 'getAdminOrders'" not in server:
+        errors.append("Admin dashboard does not use its dedicated admin-authenticated endpoint.")
+    site_status_start = server.find("if (action === 'setSiteStatus')")
+    site_status_end = server.find("// Messaging, website chat", site_status_start)
+    site_status_block = server[site_status_start:site_status_end] if site_status_start >= 0 else ""
+    if "isAdmin_(p.passcode)" not in site_status_block:
+        errors.append("Site availability control is not enforced as admin-only on the backend.")
+
 if email.exists():
     mail = email.read_text(encoding="utf-8")
     if r"replace(/[\\r\\n]+" in mail:
         errors.append("Email subject sanitizer contains the escaped-backslash regression.")
     if "function installEmailNotificationTrigger()" not in mail:
         errors.append("Email queue trigger installer is missing.")
+    if "replyTo: JT_SHOP_EMAIL_" not in mail:
+        errors.append("Customer emails are missing the shop Reply-To address.")
 
 if errors:
     print("Release QA failed:")
