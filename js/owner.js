@@ -307,6 +307,7 @@ document.addEventListener('DOMContentLoaded', function () {
         }
 
         savedPasscode = passcode;
+        passcodeInput.value = '';
         showDashboard(res.orders || []);
       })
       .catch(function () {
