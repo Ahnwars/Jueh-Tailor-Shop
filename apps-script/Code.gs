@@ -174,7 +174,7 @@ function setSiteOpen_(open) {
   if (!found) sheet.appendRow(['SiteOpen', open ? 'TRUE' : 'FALSE']);
 }
 function isIsoDateString_(value) {
-  var match = String(value || '').match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);
+  var match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!match) return false;
   var year = Number(match[1]);
   var month = Number(match[2]);
