@@ -86,7 +86,8 @@ These checks are source-level checks. They do not call the live Apps Script serv
 ## Known limitations
 
 - Protected API calls still send a shared passcode from page memory. The inactivity logout is client-side and is not equivalent to server-managed sessions or Google-account authentication.
-- Public order lookup and recovery use per-input cooldowns. They are not IP-based rate limits and do not stop distributed guessing.
+- Public order submissions reject a filled hidden honeypot field and apply a one-minute cooldown per normalized contact. Public lookup and recovery use per-input cooldowns. These are basic abuse controls, not IP-based rate limits, and do not stop distributed or human-driven abuse.
+- The email queue applies deduplication and recipient-level delivery limits. These reduce notification floods but do not guarantee inbox placement.
 - Prefilled tracking URLs contain the Order ID and customer contact in the query string. The lookup page removes those values from the visible URL after reading them, but the original link itself remains sensitive and must not be posted publicly.
 - The email queue retries failed sends up to four attempts. A rare interruption after MailApp accepts a message but before the queue row is marked Sent can result in a duplicate retry.
 - Customer and owner transactional email is deduplicated by event. The worker sends at most one email to the same recipient every two minutes and no more than eight in a rolling 24-hour window; excess jobs remain queued with a future NextAttemptAt rather than being discarded.
