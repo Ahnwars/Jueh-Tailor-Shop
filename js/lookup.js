@@ -248,7 +248,8 @@ document.addEventListener('DOMContentLoaded', function () {
           detailRow('Item',       order['Item Type']) +
           detailRow('Quantity',   String(order['Quantity'] || '—')) +
           detailRow('Ordered on', formatDate(order['Timestamp'])) +
-          detailRow('Needed by',  formatDay(order['Needed By']));
+          detailRow('Requested by', formatDay(order['Needed By'])) +
+          detailRow('Confirmed deadline', order['Confirmed Deadline'] ? formatDay(order['Confirmed Deadline']) : 'Not yet confirmed');
         updateCustomerPayment(order);
 
         if (order['Owner Note']) {
