@@ -57,9 +57,10 @@ common = ROOT / "js" / "common.js"
 orders = ROOT / "js" / "orders.js"
 backend = ROOT / "apps-script" / "Code.gs"
 admin = ROOT / "js" / "admin.js"
+lookup = ROOT / "js" / "lookup.js"
 email = ROOT / "apps-script" / "EmailNotifications.gs"
 
-for required in (common, orders, backend, email):
+for required in (common, orders, backend, email, lookup):
     if not required.exists():
         errors.append(f"Missing required release file: {required.relative_to(ROOT)}")
 
@@ -95,6 +96,32 @@ if email.exists():
         errors.append("Email queue trigger installer is missing.")
     if "replyTo: JT_SHOP_EMAIL_" not in mail:
         errors.append("Customer emails are missing the shop Reply-To address.")
+    if "function queuePaymentRecordedEmail_(payment)" not in mail:
+        errors.append("Partial/full payment receipt email helper is missing.")
+    if "EMAIL_RECIPIENT_COOLDOWN_MS_" not in mail or "EMAIL_RECIPIENT_DAILY_LIMIT_" not in mail:
+        errors.append("Per-recipient email throttling is missing.")
+
+if backend.exists() and email.exists():
+    server = backend.read_text(encoding="utf-8")
+    mail = email.read_text(encoding="utf-8")
+    if "queuePaymentRecordedEmail_(recordedPayment)" not in server:
+        errors.append("Payment recording is not connected to the customer payment email.")
+    if "function queueDeadlineConfirmedEmail_(deadline)" not in mail:
+        errors.append("Confirmed-deadline email helper is missing.")
+    if "if (action === 'setOrderDeadline')" not in server:
+        errors.append("Backend confirmed-deadline action is missing.")
+    if "'Confirmed Deadline'" not in server:
+        errors.append("Orders schema is missing the Confirmed Deadline field.")
+
+if orders.exists():
+    frontend_orders = orders.read_text(encoding="utf-8")
+    if "callApi('setOrderDeadline'" not in frontend_orders or "class=\\"confirmed-deadline\\"" not in frontend_orders:
+        errors.append("Owner order cards are missing the confirmed-deadline control.")
+
+if lookup.exists():
+    customer_lookup = lookup.read_text(encoding="utf-8")
+    if "Confirmed deadline" not in customer_lookup:
+        errors.append("Customer lookup does not display the confirmed deadline.")
 
 if errors:
     print("Release QA failed:")
