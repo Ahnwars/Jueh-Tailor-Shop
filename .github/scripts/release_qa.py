@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Small dependency-free release checks for the static Jueh Tailoring site."""
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import urlsplit, unquote
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+HTML_FILES = sorted(ROOT.glob("*.html"))
+errors = []
+
+class PageChecker(HTMLParser):
+    def __init__(self, path):
+        super().__init__(convert_charrefs=True)
+        self.path = path
+        self.ids = set()
+
+    def handle_starttag(self, tag, attrs):
+        values = dict(attrs)
+        element_id = values.get("id")
+        if element_id:
+            if element_id in self.ids:
+                errors.append(f"{self.path}: duplicate id={element_id!r}")
+            self.ids.add(element_id)
+
+        for attr in ("src", "href"):
+            value = values.get(attr)
+            if not value:
+                continue
+            parsed = urlsplit(value.strip())
+            if parsed.scheme or parsed.netloc or not parsed.path:
+                continue
+            local_path = unquote(parsed.path)
+            candidate = (self.path.parent / local_path).resolve() if not local_path.startswith("/") else (ROOT / local_path.lstrip("/")).resolve()
+            try:
+                candidate.relative_to(ROOT)
+            except ValueError:
+                errors.append(f"{self.path}: {attr} escapes repository root: {value!r}")
+                continue
+            if candidate.is_dir():
+                candidate = candidate / "index.html"
+            if not candidate.exists():
+                errors.append(f"{self.path}: missing local {attr} target {value!r}")
+
+if not HTML_FILES:
+    errors.append("No root HTML pages were found.")
+
+for page in HTML_FILES:
+    parser = PageChecker(page)
+    try:
+        parser.feed(page.read_text(encoding="utf-8"))
+        parser.close()
+    except Exception as exc:
+        errors.append(f"{page}: HTML parsing failed: {exc}")
+
+common = ROOT / "js" / "common.js"
+orders = ROOT / "js" / "orders.js"
+backend = ROOT / "apps-script" / "Code.gs"
+email = ROOT / "apps-script" / "EmailNotifications.gs"
+
+for required in (common, orders, backend, email):
+    if not required.exists():
+        errors.append(f"Missing required release file: {required.relative_to(ROOT)}")
+
+if common.exists():
+    text = common.read_text(encoding="utf-8")
+    if "const SHEETS_WEBAPP_URL" not in text or "https://script.google.com/macros/s/" not in text:
+        errors.append("js/common.js does not define a valid Apps Script Web App endpoint.")
+    if "AKfycbYOUR" in text or "YOUR_DEPLOYMENT" in text:
+        errors.append("js/common.js still contains a placeholder deployment ID.")
+
+if orders.exists() and backend.exists():
+    frontend = orders.read_text(encoding="utf-8")
+    server = backend.read_text(encoding="utf-8")
+    if "markPaymentVerified" not in frontend or "markPaymentVerified" not in server:
+        errors.append("Payment verification action is not present in both frontend and backend.")
+
+if email.exists():
+    mail = email.read_text(encoding="utf-8")
+    if r"replace(/[\\r\\n]+" in mail:
+        errors.append("Email subject sanitizer contains the escaped-backslash regression.")
+    if "function installEmailNotificationTrigger()" not in mail:
+        errors.append("Email queue trigger installer is missing.")
+
+if errors:
+    print("Release QA failed:")
+    for error in errors:
+        print(f" - {error}")
+    sys.exit(1)
+
+print(f"Release QA passed: {len(HTML_FILES)} HTML pages checked; IDs, local links/assets, and release invariants are valid.")
