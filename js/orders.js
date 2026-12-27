@@ -54,6 +54,7 @@ function OrderBoard(options) {
     else if (btn.dataset.act === 'verify-payment') self.loadPaymentHistory(card);
     else if (btn.dataset.act === 'reconcile-payment') self.reconcilePaymentSummary(card);
     else if (btn.dataset.act === 'mark-payment-verified') self.markPaymentVerified(card);
+    else if (btn.dataset.act === 'save-deadline') self.saveDeadline(card);
   });
   this.listEl.addEventListener('keydown', function (event) {
     if (event.key === 'Enter' && !event.shiftKey && event.target.classList.contains('chat-input')) {
@@ -155,6 +156,17 @@ OrderBoard.prototype.renderCard = function (order, index) {
         '<button type="button" class="file-link" data-act="view-design"> View full design</button>' +
       '</div>'
     : '';
+  const confirmedDeadline = String(order['Confirmed Deadline'] || '').trim();
+  const deadlineHtml =
+    '<section class="deadline-editor" aria-label="Confirmed order deadline">' +
+      '<label for="confirmed-deadline-' + index + '">Confirmed deadline' +
+        '<input id="confirmed-deadline-' + index + '" class="confirmed-deadline" type="date" value="' + escapeHtml(confirmedDeadline) + '">' +
+      '</label>' +
+      '<button type="button" class="btn-save deadline-save" data-act="save-deadline">Confirm / update deadline</button>' +
+      '<p class="deadline-feedback" aria-live="polite">' +
+        (confirmedDeadline ? 'Confirmed: ' + escapeHtml(formatDay(confirmedDeadline)) : 'No deadline has been confirmed yet.') +
+      '</p>' +
+    '</section>';
 
   const unread = this.unreadFor(orderId);
   const rosterCount = this.rosterCounts[orderId] || 0;
@@ -207,8 +219,9 @@ OrderBoard.prototype.renderCard = function (order, index) {
         '<div><span class="label">Contact</span>'    + escapeHtml(order['Contact']   || '—') + '</div>' +
         '<div><span class="label">Item</span>'       + escapeHtml(order['Item Type'] || '—') + '</div>' +
         '<div><span class="label">Qty</span>'        + escapeHtml(order['Quantity']  || '—') + '</div>' +
-        '<div><span class="label">Needed by</span>'  + escapeHtml(formatDay(order['Needed By'])) + '</div>' +
+        '<div><span class="label">Requested by</span>'  + escapeHtml(formatDay(order['Needed By'])) + '</div>' +
       '</div>' +
+      deadlineHtml +
       extraHtml +
       fileHtml +
       rosterHtml +
@@ -276,6 +289,62 @@ OrderBoard.prototype.attachSaveHandlers = function () {
     button.addEventListener('click', function () {
       self.saveOrder(button);
     });
+  });
+};
+
+OrderBoard.prototype.saveDeadline = function (card) {
+  if (!card) return;
+  var self = this;
+  var orderId = card.dataset.orderId;
+  var order = this.allOrders.find(function (item) { return orderKey(item) === orderId; });
+  var input = card.querySelector('.confirmed-deadline');
+  var button = card.querySelector('.deadline-save');
+  var feedback = card.querySelector('.deadline-feedback');
+  var deadline = input ? String(input.value || '').trim() : '';
+  var previous = String(order && order['Confirmed Deadline'] || '').trim();
+
+  if (!deadline) {
+    feedback.textContent = 'Choose the date the shop is confirming for this order.';
+    if (input) input.focus();
+    return;
+  }
+  if (deadline === previous) {
+    feedback.textContent = 'This confirmed deadline is already saved. No email was sent.';
+    return;
+  }
+  if (button.disabled) return;
+
+  button.disabled = true;
+  button.textContent = 'Saving deadline…';
+  feedback.textContent = '';
+
+  callApi('setOrderDeadline', {
+    passcode: this.getPasscode(),
+    orderId: orderId,
+    deadline: deadline
+  }).then(function (res) {
+    button.disabled = false;
+    button.textContent = 'Confirm / update deadline';
+    if (!res || res.status !== 'ok') {
+      feedback.textContent = (res && res.message) || 'The confirmed deadline could not be saved.';
+      return;
+    }
+
+    if (order) order['Confirmed Deadline'] = res.deadline || deadline;
+    var notice = res.emailNotification || {};
+    if (res.alreadySet) {
+      feedback.textContent = 'This deadline was already saved. No duplicate email was queued.';
+    } else if (notice.queued) {
+      feedback.textContent = 'Deadline saved. Customer email queued; delivery is still pending.';
+    } else if (notice.reason === 'no_email') {
+      feedback.textContent = 'Deadline saved. No customer email address is on this order.';
+    } else {
+      feedback.textContent = 'Deadline saved, but the customer email was not queued. Check EmailQueue.';
+    }
+  }).catch(function () {
+    button.disabled = false;
+    button.textContent = 'Confirm / update deadline';
+    feedback.textContent = 'The server response was not received. Refresh this order before trying again.';
   });
 };
 
@@ -431,7 +500,17 @@ OrderBoard.prototype.recordPayment = function (card) {
       '<strong class="payment-status-summary">' + escapeHtml(res.paymentStatus) + '</strong>';
     amountInput.value = '';
     referenceInput.value = '';
-    feedback.textContent = amount > 0 ? 'Payment recorded. The transaction is shown below under Verify payment records.' : 'Quotation saved. No payment has been recorded.';
+    if (amount > 0) {
+      var emailNotice = res.emailNotification || {};
+      feedback.textContent = 'Payment recorded. The transaction is shown below under Verify payment records.' +
+        (emailNotice.queued
+          ? ' Customer payment update email queued; delivery is pending.'
+          : emailNotice.reason === 'no_email'
+            ? ' No customer email address is saved for this order.'
+            : ' Customer email was not queued. Check EmailQueue before retrying.');
+    } else {
+      feedback.textContent = 'Quotation saved. No payment has been recorded.';
+    }
     if (typeof window.jtUpdateOwnerOverview === 'function') window.jtUpdateOwnerOverview(self.allOrders);
     self.loadPaymentHistory(card);
   }).catch(function () {
