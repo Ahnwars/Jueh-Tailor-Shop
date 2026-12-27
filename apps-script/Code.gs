@@ -430,6 +430,12 @@ function handleRequest_(p, method) {
 
   if (action === 'newOrder') {
     if (!siteIsOpen_()) return errorOut_('Orders are currently paused. Please check back later.');
+    // Hidden honeypot field: ordinary customers leave it blank; many simple
+    // form bots fill every input they can discover.
+    if (String(p.website || '').trim()) {
+      Logger.log('Rejected public order submission by honeypot.');
+      return errorOut_('The order could not be submitted. Please refresh the page and try again.');
+    }
     var name = String(p.name || '').trim();
     var contact = String(p.contact || '').trim();
     var itemType = String(p.itemType || '').trim();
