@@ -109,10 +109,9 @@ document.addEventListener('DOMContentLoaded', function () {
     button.disabled = true;
     button.textContent = 'Checking…';
 
-    // The backend accepts either OWNER_PASSCODE or ADMIN_PASSCODE for
-    // getOrders, so the real admin passcode the user typed works here too.
-    // It's then reused for setSiteStatus, which requires the real admin one.
-    callApi('getOrders', { passcode: passcode })
+    // This endpoint requires ADMIN_PASSCODE. An owner passcode cannot
+    // open the admin dashboard or change public order availability.
+    callApi('getAdminOrders', { passcode: passcode })
       .then(function (res) {
         button.disabled = false;
         button.textContent = 'Enter as Admin';
