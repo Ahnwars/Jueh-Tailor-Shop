@@ -24,7 +24,8 @@ var ORDER_HEADERS = [
   'Sizes', 'Design Details', 'Needed By', 'Budget Range', 'Status', 'Owner Note',
   'Design File', 'Upload Token Hash', 'Agreed Total', 'Payment Method',
   'Amount Paid', 'Payment Status', 'Payment Verified', 'Payment Verified At',
-  'Payment Verified By', 'Payment Notice Status', 'Payment Notice Channel'
+  'Payment Verified By', 'Payment Notice Status', 'Payment Notice Channel',
+  'Confirmed Deadline'
 ];
 var PAYMENT_SHEET = 'PaymentHistory';
 var PAYMENT_HEADERS = ['Timestamp', 'OrderID', 'Amount', 'Method', 'Reference', 'Recorded By'];
@@ -172,6 +173,19 @@ function setSiteOpen_(open) {
   }
   if (!found) sheet.appendRow(['SiteOpen', open ? 'TRUE' : 'FALSE']);
 }
+function isIsoDateString_(value) {
+  var match = String(value || '').match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);
+  if (!match) return false;
+  var year = Number(match[1]);
+  var month = Number(match[2]);
+  var day = Number(match[3]);
+  if (year < 2000 || year > 2100) return false;
+  var date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day;
+}
+
 function getDesignFolder_() {
   var folders = DriveApp.getFoldersByName(DESIGN_FOLDER_NAME);
   var folder = folders.hasNext() ? folders.next() : DriveApp.createFolder(DESIGN_FOLDER_NAME);
@@ -375,6 +389,7 @@ function recordOrderActivity_(orderId, actor, previousStatus, newStatus, change)
     sheet.setFrozenRows(1);
   }
   sheet.appendRow([new Date(), orderId, actor, previousStatus, newStatus, change]);
+  return sheet.getLastRow();
 }
 
 /** Creates a dated copy of the active order spreadsheet in a restricted Drive folder. */
@@ -474,7 +489,7 @@ function handleRequest_(p, method) {
     try {
       emailNotifications = queueOrderCreatedEmails_({
         name: name, contact: contact, itemType: itemType,
-        quantity: quantity, orderId: orderId
+        quantity: quantity, orderId: orderId, deadline: safeText_(p.deadline, 20)
       });
     } catch (emailErr) {
       Logger.log('Order email enqueue warning for ' + orderId + ': ' + emailErr.message);
@@ -520,7 +535,8 @@ function handleRequest_(p, method) {
       paid: lookupHeaders.indexOf('Amount Paid'),
       paymentStatus: lookupHeaders.indexOf('Payment Status'),
       paymentVerified: lookupHeaders.indexOf('Payment Verified'),
-      paymentVerifiedAt: lookupHeaders.indexOf('Payment Verified At')
+      paymentVerifiedAt: lookupHeaders.indexOf('Payment Verified At'),
+      confirmedDeadline: lookupHeaders.indexOf('Confirmed Deadline')
     };
     if (lookupColumns.orderId < 0 || lookupColumns.contact < 0 ||
         lookupColumns.total < 0 || lookupColumns.paid < 0 || lookupColumns.paymentStatus < 0) {
@@ -543,6 +559,7 @@ function handleRequest_(p, method) {
             'Item Type': row[lookupColumns.item] == null ? '' : row[lookupColumns.item],
             'Quantity': row[lookupColumns.quantity] == null ? '' : row[lookupColumns.quantity],
             'Needed By': row[lookupColumns.neededBy] == null ? '' : row[lookupColumns.neededBy],
+            'Confirmed Deadline': lookupColumns.confirmedDeadline >= 0 ? (row[lookupColumns.confirmedDeadline] || '') : '',
             'Status': row[lookupColumns.status] || 'New',
             'Owner Note': row[lookupColumns.ownerNote] || '',
             'Agreed Total': agreedTotal,
@@ -697,8 +714,10 @@ function handleRequest_(p, method) {
     if (!isFinite(amount) || amount < 0 || amount > 10000000) return errorOut_('Enter a valid payment amount.');
     if (amount > 0 && ['GCash', 'Cash'].indexOf(method) === -1) return errorOut_('Choose GCash or Cash for a received payment.');
     if (amount === 0 && !method) method = '';
+
     var paymentLock = LockService.getScriptLock();
     var paymentLocked = false;
+    var recordedPayment = null;
     try {
       paymentLock.waitLock(10000);
       paymentLocked = true;
@@ -707,10 +726,13 @@ function handleRequest_(p, method) {
       var orderRow = -1;
       var sheetHeaders = (orderData[0] || []).map(function (header) { return String(header || '').trim(); });
       var orderIdCol = sheetHeaders.indexOf('OrderID');
+      var nameCol = sheetHeaders.indexOf('Name');
+      var contactCol = sheetHeaders.indexOf('Contact');
       var totalCol = sheetHeaders.indexOf('Agreed Total') + 1;
       var methodCol = sheetHeaders.indexOf('Payment Method') + 1;
       var paidCol = sheetHeaders.indexOf('Amount Paid') + 1;
       var statusCol = sheetHeaders.indexOf('Payment Status') + 1;
+      var deadlineCol = sheetHeaders.indexOf('Confirmed Deadline');
       if (orderIdCol < 0 || totalCol < 1 || methodCol < 1 || paidCol < 1 || statusCol < 1) {
         return errorOut_('Payment columns are missing from the Orders sheet. Refresh the sheet headers before recording a payment.');
       }
@@ -718,6 +740,7 @@ function handleRequest_(p, method) {
         if (String(orderData[pi][orderIdCol]) === targetId) { orderRow = pi + 1; break; }
       }
       if (orderRow < 0) return errorOut_('Order not found.');
+
       var previousTotal = Number(orderData[orderRow - 1][totalCol - 1]) || 0;
       var paidBefore = Number(orderData[orderRow - 1][paidCol - 1]) || 0;
       var currentTotalCents = Math.round((total || previousTotal) * 100);
@@ -733,6 +756,7 @@ function handleRequest_(p, method) {
           (remainingCents / 100).toFixed(2) + '. Already recorded as paid: PHP ' +
           (paidBeforeCents / 100).toFixed(2) + '.');
       }
+
       var currentTotal = currentTotalCents / 100;
       var paymentSheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(PAYMENT_SHEET);
       if (!paymentSheet) {
@@ -740,22 +764,59 @@ function handleRequest_(p, method) {
         paymentSheet.appendRow(PAYMENT_HEADERS);
         paymentSheet.setFrozenRows(1);
       }
-      if (amount > 0) paymentSheet.appendRow([new Date(), targetId, amount, method, reference, isAdmin_(p.passcode) ? 'Admin' : 'Owner']);
-      var paidAfter = (paidBeforeCents + amountCents) / 100;
-      var balance = Math.max(0, (currentTotalCents - paidBeforeCents - amountCents) / 100);
+      var paymentHistoryRow = 0;
+      if (amount > 0) {
+        paymentSheet.appendRow([new Date(), targetId, amountCents / 100, method, reference, isAdmin_(p.passcode) ? 'Admin' : 'Owner']);
+        paymentHistoryRow = paymentSheet.getLastRow();
+      }
+
+      var paidAfterCents = paidBeforeCents + amountCents;
+      var paidAfter = paidAfterCents / 100;
+      var balance = Math.max(0, (currentTotalCents - paidAfterCents) / 100);
       var paymentStatus = balance <= 0 ? 'Paid' : paidAfter > 0 ? 'Partially paid' : 'Unpaid';
       orderSheet.getRange(orderRow, totalCol).setValue(currentTotal);
       if (amount > 0) orderSheet.getRange(orderRow, methodCol).setValue(method);
       orderSheet.getRange(orderRow, paidCol).setValue(paidAfter);
       orderSheet.getRange(orderRow, statusCol).setValue(paymentStatus);
       SpreadsheetApp.flush();
-      return jsonOut_({status:'ok', total:currentTotal, paid:paidAfter, balance:balance, paymentStatus:paymentStatus});
+
+      recordedPayment = {
+        orderId: targetId,
+        name: nameCol >= 0 ? String(orderData[orderRow - 1][nameCol] || 'Customer') : 'Customer',
+        contact: contactCol >= 0 ? String(orderData[orderRow - 1][contactCol] || '') : '',
+        total: currentTotal,
+        amount: amountCents / 100,
+        paid: paidAfter,
+        balance: balance,
+        paymentStatus: paymentStatus,
+        transactionRow: paymentHistoryRow,
+        confirmedDeadline: deadlineCol >= 0 ? String(orderData[orderRow - 1][deadlineCol] || '') : ''
+      };
     } catch (paymentErr) {
       Logger.log('Payment record error for ' + targetId + ': ' + paymentErr.message);
       return errorOut_('Payment could not be recorded. Check the payment history before trying again.');
     } finally {
       if (paymentLocked) { try { paymentLock.releaseLock(); } catch (ignorePaymentLock) {} }
     }
+
+    if (!recordedPayment) return errorOut_('Payment could not be recorded.');
+    var paymentEmailNotification = { queued: false, reason: amount > 0 ? 'not_queued' : 'quote_only' };
+    if (amount > 0) {
+      try {
+        paymentEmailNotification = queuePaymentRecordedEmail_(recordedPayment);
+      } catch (paymentEmailErr) {
+        Logger.log('Payment email enqueue warning for ' + targetId + ': ' + paymentEmailErr.message);
+        paymentEmailNotification = { queued: false, reason: 'queue_error' };
+      }
+    }
+    return jsonOut_({
+      status: 'ok',
+      total: recordedPayment.total,
+      paid: recordedPayment.paid,
+      balance: recordedPayment.balance,
+      paymentStatus: recordedPayment.paymentStatus,
+      emailNotification: paymentEmailNotification
+    });
   }
 
   if (action === 'reconcilePaymentSummary') {
@@ -987,6 +1048,98 @@ function handleRequest_(p, method) {
     return jsonOut_({status:'ok', payments:history});
   }
 
+  if (action === 'setOrderDeadline') {
+    if (!isOwnerOrAdmin_(p.passcode)) return errorOut_('Invalid passcode.');
+    var deadlineOrderId = String(p.orderId || '').trim();
+    var confirmedDeadline = String(p.deadline || '').trim();
+    if (!deadlineOrderId || deadlineOrderId.length > 80) return errorOut_('Invalid order ID.');
+    if (!isIsoDateString_(confirmedDeadline)) return errorOut_('Choose a valid deadline in YYYY-MM-DD format.');
+
+    var deadlineLock = LockService.getScriptLock();
+    var deadlineLocked = false;
+    var deadlineRecord = null;
+    try {
+      deadlineLock.waitLock(10000);
+      deadlineLocked = true;
+      var deadlineSheet = getOrdersSheet_();
+      var deadlineData = deadlineSheet.getDataRange().getValues();
+      var deadlineHeaders = (deadlineData[0] || []).map(function (h) { return String(h || '').trim(); });
+      var deadlineIdCol = deadlineHeaders.indexOf('OrderID');
+      var confirmedDeadlineCol = deadlineHeaders.indexOf('Confirmed Deadline');
+      var deadlineNameCol = deadlineHeaders.indexOf('Name');
+      var deadlineContactCol = deadlineHeaders.indexOf('Contact');
+      var deadlineStatusCol = deadlineHeaders.indexOf('Status');
+      if (deadlineIdCol < 0 || confirmedDeadlineCol < 0) {
+        return errorOut_('Confirmed deadline fields are unavailable. Refresh the Orders sheet headers.');
+      }
+
+      var deadlineRowNumber = -1;
+      for (var di = 1; di < deadlineData.length; di++) {
+        if (String(deadlineData[di][deadlineIdCol]) === deadlineOrderId) {
+          deadlineRowNumber = di + 1;
+          break;
+        }
+      }
+      if (deadlineRowNumber < 0) return errorOut_('Order not found.');
+
+      var deadlineRow = deadlineData[deadlineRowNumber - 1];
+      var previousConfirmedDeadline = String(deadlineRow[confirmedDeadlineCol] || '').trim();
+      if (previousConfirmedDeadline === confirmedDeadline) {
+        return jsonOut_({
+          status: 'ok',
+          alreadySet: true,
+          deadline: confirmedDeadline,
+          emailNotification: { queued: false, reason: 'unchanged' }
+        });
+      }
+
+      deadlineSheet.getRange(deadlineRowNumber, confirmedDeadlineCol + 1).setValue(confirmedDeadline);
+      SpreadsheetApp.flush();
+
+      var deadlineActivityRow = 0;
+      try {
+        var deadlineStatus = deadlineStatusCol >= 0 ? String(deadlineRow[deadlineStatusCol] || 'New') : 'New';
+        var deadlineActor = isAdmin_(p.passcode) ? 'Admin' : 'Owner';
+        var deadlineChange = previousConfirmedDeadline
+          ? 'Confirmed deadline changed from ' + previousConfirmedDeadline + ' to ' + confirmedDeadline
+          : 'Confirmed deadline set to ' + confirmedDeadline;
+        deadlineActivityRow = recordOrderActivity_(
+          deadlineOrderId, deadlineActor, deadlineStatus, deadlineStatus, deadlineChange
+        );
+      } catch (deadlineActivityErr) {
+        Logger.log('Deadline activity log warning for ' + deadlineOrderId + ': ' + deadlineActivityErr.message);
+      }
+
+      deadlineRecord = {
+        orderId: deadlineOrderId,
+        name: deadlineNameCol >= 0 ? String(deadlineRow[deadlineNameCol] || 'Customer') : 'Customer',
+        contact: deadlineContactCol >= 0 ? String(deadlineRow[deadlineContactCol] || '') : '',
+        deadline: confirmedDeadline,
+        previousDeadline: previousConfirmedDeadline,
+        eventKey: String(deadlineActivityRow || confirmedDeadline)
+      };
+    } catch (deadlineErr) {
+      Logger.log('Deadline update error for ' + deadlineOrderId + ': ' + deadlineErr.message);
+      return errorOut_('The confirmed deadline could not be saved. Refresh the order before retrying.');
+    } finally {
+      if (deadlineLocked) { try { deadlineLock.releaseLock(); } catch (ignoreDeadlineLock) {} }
+    }
+
+    if (!deadlineRecord) return errorOut_('The confirmed deadline could not be saved.');
+    var deadlineEmailNotification = { queued: false, reason: 'not_queued' };
+    try {
+      deadlineEmailNotification = queueDeadlineConfirmedEmail_(deadlineRecord);
+    } catch (deadlineEmailErr) {
+      Logger.log('Deadline email enqueue warning for ' + deadlineOrderId + ': ' + deadlineEmailErr.message);
+      deadlineEmailNotification = { queued: false, reason: 'queue_error' };
+    }
+    return jsonOut_({
+      status: 'ok',
+      deadline: deadlineRecord.deadline,
+      emailNotification: deadlineEmailNotification
+    });
+  }
+
   if (action === 'updateOrder') {
     if (!isOwnerOrAdmin_(p.passcode)) return errorOut_('Invalid passcode.');
     var targetId = String(p.orderId || '').trim();
@@ -1006,13 +1159,14 @@ function handleRequest_(p, method) {
       if (hasStatus) sh.getRange(m + 1, 11).setValue(nextStatus);
       if (hasNote) sh.getRange(m + 1, 12).setValue(note);
       SpreadsheetApp.flush();
+      var statusActivityRow = 0;
       try {
         var actor = isAdmin_(p.passcode) ? 'Admin' : 'Owner';
         var changeLabel = [];
         if (hasStatus && finalStatus !== previousStatus) changeLabel.push('Status changed');
         if (hasNote && note !== String(d[m][11] || '')) changeLabel.push('Customer note changed');
         if (changeLabel.length) {
-          recordOrderActivity_(targetId, actor, previousStatus, finalStatus, changeLabel.join('; '));
+          statusActivityRow = recordOrderActivity_(targetId, actor, previousStatus, finalStatus, changeLabel.join('; '));
         }
       } catch (activityErr) {
         Logger.log('Order activity log warning for ' + targetId + ': ' + activityErr.message);
@@ -1024,7 +1178,8 @@ function handleRequest_(p, method) {
       if (hasStatus && finalStatus !== previousStatus) {
         try {
           emailNotification = queueOrderStatusEmail_(
-            d[m][3], d[m][2], targetId, finalStatus, hasNote ? note : d[m][11]
+            d[m][3], d[m][2], targetId, finalStatus, hasNote ? note : d[m][11],
+            String(statusActivityRow || '')
           );
         } catch (emailErr) {
           Logger.log('Status email enqueue warning for ' + targetId + ': ' + emailErr.message);
