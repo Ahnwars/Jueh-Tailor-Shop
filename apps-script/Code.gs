@@ -662,8 +662,14 @@ function handleRequest_(p, method) {
     });
   }
 
-  if (action === 'getOrders') {
-    if (!isOwnerOrAdmin_(p.passcode)) return errorOut_('Invalid passcode.');
+  if (action === 'getOrders' || action === 'getAdminOrders') {
+    // Owner and admin dashboards can read orders, but the admin page must
+    // authenticate with the distinct ADMIN_PASSCODE.
+    if (action === 'getAdminOrders') {
+      if (!isAdmin_(p.passcode)) return errorOut_('Invalid admin passcode.');
+    } else if (!isOwnerOrAdmin_(p.passcode)) {
+      return errorOut_('Invalid passcode.');
+    }
     var orderSheet = getOrdersSheet_();
     var all = orderSheet.getDataRange().getValues();
     var headers = all[0] || ORDER_HEADERS;
@@ -1045,8 +1051,8 @@ function handleRequest_(p, method) {
   if (action === 'uploadFile') return processUpload_(p);
 
   if (action === 'setSiteStatus') {
-    // The shop owner and admin may both pause or resume new order submissions.
-    if (!isOwnerOrAdmin_(p.passcode)) return errorOut_('Invalid passcode.');
+    // Only the administrator may change public order availability.
+    if (!isAdmin_(p.passcode)) return errorOut_('Invalid admin passcode.');
     if (p.open !== true && p.open !== false && p.open !== 'true' && p.open !== 'false') {
       return errorOut_('Invalid site status.');
     }
