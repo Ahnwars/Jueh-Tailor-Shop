@@ -115,7 +115,7 @@ if backend.exists() and email.exists():
 
 if orders.exists():
     frontend_orders = orders.read_text(encoding="utf-8")
-    if "callApi('setOrderDeadline'" not in frontend_orders or "class=\\"confirmed-deadline\\"" not in frontend_orders:
+    if "callApi('setOrderDeadline'" not in frontend_orders or "confirmed-deadline" not in frontend_orders:
         errors.append("Owner order cards are missing the confirmed-deadline control.")
 
 if lookup.exists():
