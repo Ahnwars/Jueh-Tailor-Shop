@@ -5,7 +5,10 @@ This guide describes the website workflow. It does not replace practical trainin
 ## Customer order requests
 1. Review the request in the owner dashboard.
 2. Confirm the design, spelling, sizes, quantity, price, payment terms and target date with the customer.
-3. A submitted form is an inquiry, not automatic acceptance of an order.
+3. Treat the customer's **Requested by** date as a request, not a confirmed promise.
+4. Set the shop-approved date in **Confirmed deadline** on the order card, then select **Confirm / update deadline**. This sends a customer email when an email address is saved.
+5. Update the confirmed deadline and notify the customer promptly if the schedule changes.
+6. A submitted form is an inquiry, not automatic acceptance of an order.
 4. Keep the Order ID with the customer conversation.
 
 ## Review and update an order
