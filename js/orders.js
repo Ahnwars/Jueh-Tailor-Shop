@@ -334,6 +334,10 @@ OrderBoard.prototype.saveDeadline = function (card) {
     var notice = res.emailNotification || {};
     if (res.alreadySet) {
       feedback.textContent = 'This deadline was already saved. No duplicate email was queued.';
+    } else if (notice.status === 'Sent') {
+      feedback.textContent = 'Deadline saved. The customer notice had already been sent.';
+    } else if (notice.status === 'Failed') {
+      feedback.textContent = 'Deadline saved, but the earlier email attempt failed. Review EmailQueue and contact the customer directly.';
     } else if (notice.queued) {
       feedback.textContent = 'Deadline saved. Customer email queued; delivery is still pending.';
     } else if (notice.reason === 'no_email') {
@@ -503,11 +507,15 @@ OrderBoard.prototype.recordPayment = function (card) {
     if (amount > 0) {
       var emailNotice = res.emailNotification || {};
       feedback.textContent = 'Payment recorded. The transaction is shown below under Verify payment records.' +
-        (emailNotice.queued
-          ? ' Customer payment update email queued; delivery is pending.'
-          : emailNotice.reason === 'no_email'
-            ? ' No customer email address is saved for this order.'
-            : ' Customer email was not queued. Check EmailQueue before retrying.');
+        (emailNotice.status === 'Sent'
+          ? ' The customer payment update email had already been sent.'
+          : emailNotice.status === 'Failed'
+            ? ' The earlier email attempt failed. Review EmailQueue and contact the customer directly.'
+            : emailNotice.queued
+              ? ' Customer payment update email queued; delivery is pending.'
+              : emailNotice.reason === 'no_email'
+                ? ' No customer email address is saved for this order.'
+                : ' Customer email was not queued. Check EmailQueue before retrying.');
     } else {
       feedback.textContent = 'Quotation saved. No payment has been recorded.';
     }
