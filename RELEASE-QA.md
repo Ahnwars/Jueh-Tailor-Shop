@@ -19,6 +19,8 @@ These checks are source-level checks. They do not call the live Apps Script serv
 
 - [ ] Submit a test request and confirm exactly one Orders row.
 - [ ] Confirm invalid name, contact, item and quantity are rejected.
+- [ ] Confirm a filled hidden honeypot field is rejected and a normal customer submission with the field blank succeeds.
+- [ ] Confirm the same contact cannot submit another request within the one-minute cooldown.
 - [ ] Upload valid JPG, PNG, WEBP and PDF samples; reject unsupported and oversized files.
 - [ ] Save and retrieve a test roster.
 - [ ] Track using correct Order ID/contact; reject mismatched details.
