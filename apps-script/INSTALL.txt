@@ -10,8 +10,13 @@ FILES
   trigger installer, customer email templates, and a queued test-email helper.
 
 NOTIFICATIONS
-- Email customers: order received, order-status changes, owner replies, and
-  payment-verification confirmation when the saved contact is an email address.
+- Email customers: order received, order-status changes, owner replies,
+  partial-payment updates, paid-in-full receipts, confirmed-deadline changes,
+  and payment-verification confirmation when the saved contact is an email address.
+- The customer-entered Needed By date is a request, not a promise. The owner
+  confirms or updates a separate Confirmed Deadline from the owner dashboard.
+  Existing Orders sheets receive the new Confirmed Deadline header automatically
+  when the updated Code.gs first accesses the sheet.
 - Email owner: new order and new customer-message alerts.
 - Philippine mobile contacts: TextBee SMS for order receipt, order-status
   changes and payment verification, when TEXTBEE_API_KEY is configured.
