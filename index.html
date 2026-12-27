@@ -203,6 +203,11 @@
       </div>
 
       <form id="order-form" autocomplete="off" novalidate>
+        <div class="form-honeypot" aria-hidden="true">
+          <label for="website">Leave this field empty</label>
+          <input type="text" id="website" name="website" tabindex="-1" autocomplete="off">
+        </div>
+
         <div class="form-note">
           This form sends an order request, not a confirmed booking. The shop will contact you to confirm the design, sizes, final price, payment terms and estimated completion date. Keep your <strong>Order ID</strong> to track the request.
         </div>
