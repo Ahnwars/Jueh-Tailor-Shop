@@ -654,6 +654,7 @@ function setupOrderForm() {
     const payload = {
       name: name,
       contact: contact,
+      website: document.getElementById('website').value.trim(),
       itemType: itemType,
       quantity: quantity,
       sizes: document.getElementById('sizes').value.trim() || roster.summaryText(),
