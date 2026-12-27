@@ -1007,17 +1007,6 @@ main { padding: clamp(28px, 5vw, 58px) 0 84px; }
 }
 
 
-.form-honeypot {
-  position: absolute !important;
-  left: -10000px !important;
-  top: auto !important;
-  width: 1px !important;
-  height: 1px !important;
-  overflow: hidden !important;
-  opacity: 0 !important;
-  pointer-events: none !important;
-}
-
 /* ── Private Order ID recovery request ── */
 .recovery-guidance {
   margin: 0 0 18px;
