@@ -52,6 +52,7 @@ const MANAGEMENT_ACTIONS = new Set([
   "getRoster",
   "getInbox",
   "getUnreadCounts",
+  "getWebsiteAnalytics",
   "getDesignImage"
 ]);
 
