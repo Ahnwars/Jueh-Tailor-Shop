@@ -5,6 +5,7 @@
 
 document.addEventListener('DOMContentLoaded', function () {
   const gate = document.getElementById('gate');
+  const workerPortal = isManagementPortal();
   const dashboard = document.getElementById('dashboard');
   const passcodeInput = document.getElementById('passcode');
   const loginBtn = document.getElementById('login-btn');
@@ -194,6 +195,17 @@ document.addEventListener('DOMContentLoaded', function () {
   }
 
   function logout(message) {
+    if (workerPortal) {
+      fetch('/api/logout', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}'
+      }).catch(function () {}).finally(function () {
+        window.location.replace('/');
+      });
+      return;
+    }
     clearInactivityTimer();
     sessionStorage.removeItem('ownerPasscode');
     savedPasscode = '';
@@ -210,9 +222,15 @@ document.addEventListener('DOMContentLoaded', function () {
     gate.classList.add('hidden');
     dashboard.classList.remove('hidden');
     logoutBtn.classList.remove('hidden');
-    siteControl.classList.remove('hidden');
-    siteToggle.disabled = true;
-    loadSiteStatus();
+    if (workerPortal) {
+      // Site shutdown is reserved for the admin role.
+      siteControl.classList.add('hidden');
+      siteToggle.disabled = true;
+    } else {
+      siteControl.classList.remove('hidden');
+      siteToggle.disabled = true;
+      loadSiteStatus();
+    }
     renderOwnerOverview(orders || []);
     board.setOrders(orders);
     resetInactivityTimer();
@@ -317,10 +335,24 @@ document.addEventListener('DOMContentLoaded', function () {
       });
   }
 
-  loginBtn.addEventListener('click', login);
-  passcodeInput.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter') login();
-  });
+  if (workerPortal) {
+    gateError.textContent = 'Checking your secure session…';
+    callApi('getOrders', {}).then(function (res) {
+      if (!res || res.status !== 'ok') {
+        window.location.replace('/');
+        return;
+      }
+      savedPasscode = 'worker-session';
+      showDashboard(res.orders || []);
+    }).catch(function () {
+      window.location.replace('/');
+    });
+  } else {
+    loginBtn.addEventListener('click', login);
+    passcodeInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') login();
+    });
+  }
 
   logoutBtn.addEventListener('click', function () { logout('You have been logged out.'); });
 
@@ -343,6 +375,6 @@ document.addEventListener('DOMContentLoaded', function () {
     }
   });
 
-  // Require a fresh passcode after every page load.
-  sessionStorage.removeItem('ownerPasscode');
+  // The Worker owns the authenticated session; no browser passcode is stored.
+  if (!workerPortal) sessionStorage.removeItem('ownerPasscode');
 });
