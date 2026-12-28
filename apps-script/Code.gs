@@ -529,7 +529,7 @@ function verifyPortalLoginCode_(p) {
   var email = String(p.email || '').trim().toLowerCase();
   var code = String(p.code || '').trim();
   var currentRole = portalRoleForEmail_(email);
-  if (!currentRole || !/^\\d{6}$/.test(code)) {
+  if (!currentRole || !/^\d{6}$/.test(code)) {
     return errorOut_('The verification code is invalid or expired.');
   }
 
