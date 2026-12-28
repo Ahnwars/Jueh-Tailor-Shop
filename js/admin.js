@@ -276,18 +276,67 @@ document.addEventListener('DOMContentLoaded', function () {
   }
 
   if (workerPortal) {
-    gateError.textContent = 'Checking your secure session…';
-    callApi('getAdminOrders', {}).then(function (res) {
-      if (!res || res.status !== 'ok') {
-        window.location.replace('/');
-        return;
+    let retryButton = null;
+
+    function showWorkerAdminError(message) {
+      gateError.textContent = message || 'The administrator dashboard could not be loaded.';
+      if (!retryButton) {
+        retryButton = document.createElement('button');
+        retryButton.type = 'button';
+        retryButton.className = 'btn btn-primary btn-block';
+        retryButton.style.marginTop = '14px';
+        retryButton.textContent = 'Try again';
+        retryButton.addEventListener('click', runWorkerAdminCheck);
+        gateError.parentNode.appendChild(retryButton);
       }
-      isAdmin = true;
-      apiPasscode = 'worker-session';
-      enterDashboard(res.orders || []);
-    }).catch(function () {
-      window.location.replace('/');
-    });
+      retryButton.classList.remove('hidden');
+    }
+
+    function runWorkerAdminCheck() {
+      if (retryButton) retryButton.classList.add('hidden');
+      gateError.textContent = 'Checking your secure session…';
+
+      fetch('/api/session', {
+        method: 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store'
+      }).then(function (response) {
+        if (!response.ok) throw new Error('Session service returned HTTP ' + response.status + '.');
+        return response.json();
+      }).then(function (session) {
+        if (!session || session.authenticated !== true) {
+          window.location.replace('/');
+          return null;
+        }
+        if (session.role !== 'admin') {
+          window.location.replace('/owner.html');
+          return null;
+        }
+
+        gateError.textContent = 'Secure session confirmed. Loading administrator data…';
+        return callApi('getAdminOrders', {});
+      }).then(function (res) {
+        if (!res) return;
+        if (res.status !== 'ok') {
+          showWorkerAdminError(
+            'Your administrator session is valid, but the dashboard data could not be loaded. ' +
+            String(res.message || 'The management service returned an error.').slice(0, 220)
+          );
+          return;
+        }
+
+        isAdmin = true;
+        apiPasscode = 'worker-session';
+        enterDashboard(res.orders || []);
+      }).catch(function (error) {
+        showWorkerAdminError(
+          'The secure session check or dashboard request failed. ' +
+          String(error && error.message ? error.message : 'Please try again.')
+        );
+      });
+    }
+
+    runWorkerAdminCheck();
   } else {
     // Legacy passcode flow is retained only for non-Worker development pages.
     sessionStorage.removeItem('adminGatePasscode');
