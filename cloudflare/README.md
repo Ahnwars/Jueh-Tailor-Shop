@@ -21,15 +21,15 @@ Add or confirm these two secrets:
 
 Do not put either secret in source code, GitHub, or browser JavaScript.
 
-The newer deployment URL previously passed basic backend checks, but those
-checks happened before the email OTP and Worker authorization handlers were
-added. It must be updated to a new Apps Script version containing the current
-`Code.gs` before the Worker login flow can work:
+The current deployment URL supplied for the portal is:
 
-`https://script.google.com/macros/s/AKfycbyXTWIoC8pubE0BL-025evWiITicItmIkPuCDGXVdGzoGrCeT8wAIElXENo6eGqiBM/exec`
 
-The older deployment URL must not be used unless the current Apps Script code
-has since been deployed to it.
+
+`https://script.google.com/macros/s/AKfycbzG5sf6JQODommsPaBFb3Vu56u_knG35Hgp84FYmwOzZ48KfBHpBhbGoIjOUjLBVCRv/exec`
+
+Confirm that this deployment uses the latest `apps-script/Code.gs` containing
+`portalRequestLoginCode`, `portalVerifyLoginCode`, and `authorizePortalAction_`.
+A URL by itself does not prove the deployment is running the current source.
 
 ## 2. Deploy the Worker
 
