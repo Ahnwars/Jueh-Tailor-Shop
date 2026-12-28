@@ -421,12 +421,228 @@ function installDailyBackupTrigger() {
   return 'Daily backup trigger installed. Confirm the first backup appears in Drive.';
 }
 
+
+/* ---------- Private management portal authentication ---------- */
+/*
+ * Required Script Properties:
+ *   PORTAL_WORKER_SECRET — shared only with the Cloudflare Worker
+ *   PORTAL_OWNER_EMAIL   — approved owner identity
+ *   PORTAL_ADMIN_EMAIL   — approved administrator identity
+ *
+ * The Worker calls the two portal login-code actions below. For all
+ * management actions it injects portalWorkerSecret + portalRole on the
+ * server side. Never expose PORTAL_WORKER_SECRET to browser JavaScript.
+ */
+
+function isTrustedPortalWorker_(p) {
+  return constantTimeEquals_(
+    String((p && p.portalWorkerSecret) || ''),
+    getSecret_('PORTAL_WORKER_SECRET')
+  );
+}
+
+function portalRoleForEmail_(email) {
+  var normalized = String(email || '').trim().toLowerCase();
+  if (!normalized) return '';
+  var ownerEmail = getSecret_('PORTAL_OWNER_EMAIL').toLowerCase();
+  var adminEmail = getSecret_('PORTAL_ADMIN_EMAIL').toLowerCase();
+
+  // Admin is checked first in case the same address was accidentally entered
+  // in both properties. The two roles should nevertheless use distinct emails.
+  if (adminEmail && constantTimeEquals_(normalized, adminEmail)) return 'admin';
+  if (ownerEmail && constantTimeEquals_(normalized, ownerEmail)) return 'owner';
+  return '';
+}
+
+function portalOtpCacheKey_(prefix, email) {
+  return 'jt_portal_' + prefix + '_' + hashToken_(String(email || '').toLowerCase()).slice(0, 40);
+}
+
+function requestPortalLoginCode_(p) {
+  if (!isTrustedPortalWorker_(p)) return errorOut_('Unauthorized portal service.');
+
+  var email = String(p.email || '').trim().toLowerCase();
+  var role = portalRoleForEmail_(email);
+  if (!role) return errorOut_('This email is not authorized for the management portal.');
+
+  var cache = CacheService.getScriptCache();
+  var otpKey = portalOtpCacheKey_('otp', email);
+  var cooldownKey = portalOtpCacheKey_('cooldown', email);
+  var rateKey = portalOtpCacheKey_('rate', email);
+  var lock = LockService.getScriptLock();
+  var locked = false;
+
+  try {
+    lock.waitLock(5000);
+    locked = true;
+    if (cache.get(cooldownKey)) {
+      return errorOut_('A verification code was sent recently. Please wait two minutes.');
+    }
+    var recentRequests = Number(cache.get(rateKey) || 0);
+    if (recentRequests >= 3) {
+      return errorOut_('Too many verification requests. Try again in ten minutes.');
+    }
+
+    // Apps Script UUIDs are generated from a cryptographically strong source.
+    var hex = Utilities.getUuid().replace(/-/g, '').substring(0, 8);
+    var code = String((parseInt(hex, 16) % 900000) + 100000);
+    var salt = Utilities.getUuid();
+    var now = Date.now();
+    var record = {
+      hash: hashToken_(email + '|' + code + '|' + salt),
+      salt: salt,
+      role: role,
+      expiresAt: now + (10 * 60 * 1000),
+      attempts: 0
+    };
+
+    cache.put(otpKey, JSON.stringify(record), 600);
+    cache.put(cooldownKey, '1', 120);
+    cache.put(rateKey, String(recentRequests + 1), 600);
+
+    // Send immediately: login codes must not sit behind ordinary transactional
+    // email throttling. This action is callable only by the secret-bearing Worker.
+    MailApp.sendEmail({
+      to: email,
+      subject: 'Your Jueh Tailoring portal verification code',
+      body: 'Your Jueh Tailoring management portal verification code is: ' + code +
+        '\n\nThis code expires in 10 minutes and can be used once. Do not share it.' +
+        '\n\nIf you did not request this code, you can ignore this email.',
+      name: 'Jueh Tailoring'
+    });
+
+    return jsonOut_({ status: 'ok', message: 'Verification code sent.' });
+  } catch (err) {
+    try { cache.remove(otpKey); } catch (ignoreCache) {}
+    Logger.log('Portal verification email error: ' + (err && err.message ? err.message : err));
+    return errorOut_('Could not send a verification code. Please try again later.');
+  } finally {
+    if (locked) {
+      try { lock.releaseLock(); } catch (ignoreLock) {}
+    }
+  }
+}
+
+function verifyPortalLoginCode_(p) {
+  if (!isTrustedPortalWorker_(p)) return errorOut_('Unauthorized portal service.');
+
+  var email = String(p.email || '').trim().toLowerCase();
+  var code = String(p.code || '').trim();
+  var currentRole = portalRoleForEmail_(email);
+  if (!currentRole || !/^\\d{6}$/.test(code)) {
+    return errorOut_('The verification code is invalid or expired.');
+  }
+
+  var cache = CacheService.getScriptCache();
+  var otpKey = portalOtpCacheKey_('otp', email);
+  var lock = LockService.getScriptLock();
+  var locked = false;
+
+  try {
+    lock.waitLock(5000);
+    locked = true;
+    var raw = cache.get(otpKey);
+    if (!raw) return errorOut_('The verification code is invalid or expired.');
+
+    var record;
+    try { record = JSON.parse(raw); }
+    catch (parseErr) {
+      cache.remove(otpKey);
+      return errorOut_('The verification code is invalid or expired.');
+    }
+
+    var remainingSeconds = Math.ceil((Number(record.expiresAt) - Date.now()) / 1000);
+    if (remainingSeconds <= 0 || record.role !== currentRole) {
+      cache.remove(otpKey);
+      return errorOut_('The verification code is invalid or expired.');
+    }
+    if (Number(record.attempts || 0) >= 5) {
+      cache.remove(otpKey);
+      return errorOut_('Too many incorrect codes. Request a new verification code.');
+    }
+
+    var candidateHash = hashToken_(email + '|' + code + '|' + String(record.salt || ''));
+    if (!constantTimeEquals_(candidateHash, String(record.hash || ''))) {
+      record.attempts = Number(record.attempts || 0) + 1;
+      cache.put(otpKey, JSON.stringify(record), Math.max(1, Math.min(600, remainingSeconds)));
+      return errorOut_('The verification code is incorrect.');
+    }
+
+    // One-time use: remove the challenge before returning the verified role.
+    cache.remove(otpKey);
+    return jsonOut_({ status: 'ok', role: currentRole });
+  } catch (err) {
+    Logger.log('Portal verification check error: ' + (err && err.message ? err.message : err));
+    return errorOut_('Could not verify the code. Please try again.');
+  } finally {
+    if (locked) {
+      try { lock.releaseLock(); } catch (ignoreLock) {}
+    }
+  }
+}
+
+function authorizePortalAction_(action, p) {
+  var protectedActions = {
+    getOrders: true,
+    getAdminOrders: true,
+    recordPayment: true,
+    reconcilePaymentSummary: true,
+    markPaymentVerified: true,
+    getPaymentHistory: true,
+    setOrderDeadline: true,
+    updateOrder: true,
+    setSiteStatus: true,
+    ownerGetMessages: true,
+    ownerSendMessage: true,
+    getRoster: true,
+    getInbox: true,
+    getUnreadCounts: true,
+    getDesignImage: true
+  };
+
+  if (!protectedActions[action]) return null;
+  if (!isTrustedPortalWorker_(p)) {
+    return errorOut_('Management access must go through the authenticated portal.');
+  }
+
+  var role = String(p.portalRole || '').trim().toLowerCase();
+  if (role !== 'owner' && role !== 'admin') {
+    return errorOut_('A valid portal session is required.');
+  }
+  if ((action === 'getAdminOrders' || action === 'setSiteStatus') && role !== 'admin') {
+    return errorOut_('Administrator access is required for this action.');
+  }
+
+  // Existing business logic continues to use the established passcode helpers,
+  // but the real passcodes are loaded server-side only after Worker validation.
+  var serverPasscode = role === 'admin'
+    ? getSecret_('ADMIN_PASSCODE')
+    : getSecret_('OWNER_PASSCODE');
+  if (!serverPasscode) return errorOut_('Portal credentials are not configured.');
+
+  p.passcode = serverPasscode;
+  return null;
+}
+/* ---------- End private management portal authentication ---------- */
+
+
 function handleRequest_(p, method) {
   var action = String(p.action || '').trim();
   method = String(method || 'GET').toUpperCase();
 
   if (action === 'getSiteStatus') return jsonOut_({ status: 'ok', open: siteIsOpen_() });
   if (method !== 'POST') return errorOut_('This action requires POST.');
+
+  // Email-code login is available only to the trusted Cloudflare Worker.
+  if (action === 'portalRequestLoginCode') return requestPortalLoginCode_(p);
+  if (action === 'portalVerifyLoginCode') return verifyPortalLoginCode_(p);
+
+  // Every management operation must be forwarded by the authenticated Worker.
+  // Public customer actions (newOrder, lookupOrder, chat, recovery, uploads and
+  // customer messages) remain available through the existing public website.
+  var portalAuthorizationError = authorizePortalAction_(action, p);
+  if (portalAuthorizationError) return portalAuthorizationError;
+
 
   if (action === 'newOrder') {
     if (!siteIsOpen_()) return errorOut_('Orders are currently paused. Please check back later.');
