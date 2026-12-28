@@ -682,7 +682,7 @@ function recordWebsiteVisit_(p) {
 
     var sheet = getWebsiteVisitsSheet_();
     sheet.appendRow([new Date(), page, referrer || 'Direct']);
-    cache.put(visitKey, '1', 1800);
+    cache.put(visitKey, '1', 21600);
     cache.put(rateKey, String(rateCount + 1), 600);
 
     return jsonOut_({ status: 'ok', recorded: true });
