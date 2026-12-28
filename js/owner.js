@@ -239,7 +239,7 @@ document.addEventListener('DOMContentLoaded', function () {
             hour: 'numeric',
             minute: '2-digit',
             timeZone: 'Asia/Manila'
-          }) + '. Counts are anonymous browser-tab sessions, not identified people.';
+          }) + '. Anonymous browser-tab visits; repeat loads are deduplicated for up to six hours.';
       })
       .catch(function () {
         recentTarget.innerHTML = '<p class="owner-empty">Could not load visitor statistics. Check the connection and refresh.</p>';
