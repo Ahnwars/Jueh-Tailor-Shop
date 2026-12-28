@@ -21,6 +21,8 @@ document.addEventListener('DOMContentLoaded', function () {
   let togglingSite = false;
   let inactivityTimer = null;
   const INACTIVITY_LIMIT_MS = 15 * 60 * 1000;
+  let visitorRefreshTimer = null;
+  let websiteAnalyticsLoading = false;
 
   const board = new OrderBoard({
     listEl: document.getElementById('order-list'),
@@ -34,6 +36,7 @@ document.addEventListener('DOMContentLoaded', function () {
   setupSiteToggle();
   window.jtUpdateOwnerOverview = renderOwnerOverview;
   setupRecentOrderActions();
+  setupVisitorAnalyticsControls();
 
   function formatOwnerMoney(value) {
     return (Number(value) || 0).toLocaleString('en-PH', {
@@ -169,6 +172,87 @@ document.addEventListener('DOMContentLoaded', function () {
     }).join('');
   }
 
+  function setupVisitorAnalyticsControls() {
+    const refreshButton = document.getElementById('refresh-visits');
+    if (refreshButton) {
+      refreshButton.addEventListener('click', loadWebsiteAnalytics);
+    }
+  }
+
+  function formatVisitTimestamp(value) {
+    const date = new Date(value);
+    if (isNaN(date.getTime())) return 'Time unavailable';
+    return date.toLocaleString('en-PH', {
+      day: '2-digit',
+      month: 'short',
+      hour: 'numeric',
+      minute: '2-digit',
+      timeZone: 'Asia/Manila'
+    });
+  }
+
+  function loadWebsiteAnalytics() {
+    if (!workerPortal || websiteAnalyticsLoading) return;
+
+    websiteAnalyticsLoading = true;
+    const refreshButton = document.getElementById('refresh-visits');
+    const recentTarget = document.getElementById('recent-visits');
+    if (refreshButton) {
+      refreshButton.disabled = true;
+      refreshButton.textContent = 'Updating…';
+    }
+
+    callApi('getWebsiteAnalytics', {}, 20000)
+      .then(function (res) {
+        if (!res || res.status !== 'ok') {
+          recentTarget.innerHTML = '<p class="owner-empty">Visitor statistics are temporarily unavailable.</p>';
+          return;
+        }
+
+        document.getElementById('visits-today').textContent =
+          (Number(res.visitsToday) || 0).toLocaleString('en-PH');
+        document.getElementById('visits-week').textContent =
+          (Number(res.visitsLast7Days) || 0).toLocaleString('en-PH');
+        document.getElementById('visits-total').textContent =
+          (Number(res.visitsAllTime) || 0).toLocaleString('en-PH');
+
+        const visits = Array.isArray(res.recentVisits) ? res.recentVisits : [];
+        if (!visits.length) {
+          recentTarget.innerHTML = '<p class="owner-empty">No website visits have been recorded yet.</p>';
+        } else {
+          recentTarget.innerHTML = visits.map(function (visit) {
+            const page = escapeHtml(visit.page || 'Website');
+            const referrer = String(visit.referrer || 'Direct');
+            const source = referrer.toLowerCase() === 'direct'
+              ? 'Direct visit'
+              : 'Referred by ' + referrer;
+            return '<div class="owner-visit-row">' +
+              '<div class="owner-visit-main"><strong>' + page + '</strong>' +
+              '<small>' + escapeHtml(source) + '</small></div>' +
+              '<time>' + escapeHtml(formatVisitTimestamp(visit.timestamp)) + '</time>' +
+            '</div>';
+          }).join('');
+        }
+
+        document.getElementById('visits-updated').textContent =
+          'Last refreshed at ' + new Date().toLocaleTimeString('en-PH', {
+            hour: 'numeric',
+            minute: '2-digit',
+            timeZone: 'Asia/Manila'
+          }) + '. Counts are anonymous browser-tab sessions, not identified people.';
+      })
+      .catch(function () {
+        recentTarget.innerHTML = '<p class="owner-empty">Could not load visitor statistics. Check the connection and refresh.</p>';
+      })
+      .finally(function () {
+        websiteAnalyticsLoading = false;
+        if (refreshButton) {
+          refreshButton.disabled = false;
+          refreshButton.textContent = 'Refresh';
+        }
+      });
+  }
+
   function setupRecentOrderActions() {
     document.getElementById('recent-orders').addEventListener('click', function (event) {
       const button = event.target.closest('[data-open-order]');
@@ -195,6 +279,8 @@ document.addEventListener('DOMContentLoaded', function () {
   }
 
   function logout(message) {
+    if (visitorRefreshTimer) window.clearInterval(visitorRefreshTimer);
+    visitorRefreshTimer = null;
     if (workerPortal) {
       fetch('/api/logout', {
         method: 'POST',
@@ -234,6 +320,11 @@ document.addEventListener('DOMContentLoaded', function () {
     renderOwnerOverview(orders || []);
     board.setOrders(orders);
     resetInactivityTimer();
+    if (workerPortal) {
+      loadWebsiteAnalytics();
+      if (visitorRefreshTimer) window.clearInterval(visitorRefreshTimer);
+      visitorRefreshTimer = window.setInterval(loadWebsiteAnalytics, 60000);
+    }
   }
 
   function setupSiteToggle() {
