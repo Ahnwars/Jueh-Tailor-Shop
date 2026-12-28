@@ -26,33 +26,23 @@
 
     <div class="narrow" id="gate" style="padding:0">
       <div class="card">
-        <h2>Access</h2>
-        <p class="intro">Owner access manages orders. Admin access also controls the site.</p>
-
-        <div class="tabs">
-          <button class="tab active" data-tab="owner">Owner</button>
-          <button class="tab" data-tab="admin">Admin</button>
-        </div>
-
-        <div class="tab-pane active" id="tab-owner">
-          <div class="access-note">Owner access: view and update orders only.</div>
-          <div class="field">
-            <label for="owner-passcode">Owner Passcode</label>
-            <input type="password" id="owner-passcode" placeholder="••••••" autocomplete="current-password">
+        <h2>Secure administrator access</h2>
+        <p class="intro">Your approved email verification is being checked. Site controls are available only to an authenticated administrator.</p>
+        <div class="hidden">
+          <div class="tabs">
+            <button class="tab active" data-tab="owner" type="button">Owner</button>
+            <button class="tab" data-tab="admin" type="button">Admin</button>
           </div>
-          <button class="btn btn-primary btn-block" id="owner-login-btn">Enter as Owner</button>
-        </div>
-
-        <div class="tab-pane" id="tab-admin">
-          <div class="access-note" style="background:#ffeceb;color:#7a1818;">Admin access: site control + order management. Keep this passcode private.</div>
-          <div class="field">
-            <label for="admin-passcode">Admin Passcode</label>
-            <input type="password" id="admin-passcode" placeholder="••••••" autocomplete="current-password">
+          <div class="tab-pane active" id="tab-owner">
+            <div class="field"><label for="owner-passcode">Owner Passcode</label><input type="password" id="owner-passcode"></div>
+            <button class="btn btn-primary btn-block" id="owner-login-btn" type="button">Enter as Owner</button>
           </div>
-          <button class="btn btn-primary btn-block" id="admin-login-btn">Enter as Admin</button>
+          <div class="tab-pane" id="tab-admin">
+            <div class="field"><label for="admin-passcode">Admin Passcode</label><input type="password" id="admin-passcode"></div>
+            <button class="btn btn-primary btn-block" id="admin-login-btn" type="button">Enter as Admin</button>
+          </div>
         </div>
-
-        <div class="error-text" id="gate-error"></div>
+        <div class="error-text" id="gate-error">Checking your secure session…</div>
       </div>
     </div>
 
