@@ -5,12 +5,56 @@
  */
 
 const SHEETS_WEBAPP_URL =
-  'https://script.google.com/macros/s/AKfycbzGejMaXk10fc5jcTL28QRI90N2sznxYHglgAmpUbXeMbcxBjbImghiQIYocEDwgLzD/exec';
+  'https://script.google.com/macros/s/AKfycbyXTWIoC8pubE0BL-025evWiITicItmIkPuCDGXVdGzoGrCeT8wAIElXENo6eGqiBM/exec';
 
 // Also expose on window so other scripts (home.js uploadDesignFile) can reach it
 window.SHEETS_WEBAPP_URL = SHEETS_WEBAPP_URL;
 
 const REQUEST_TIMEOUT_MS = 30000;
+
+const MANAGEMENT_PORTAL_ORIGIN =
+  'https://jueh-tailoring-portal.crissahnwarl.workers.dev';
+
+function isManagementPortal() {
+  return window.location.origin === MANAGEMENT_PORTAL_ORIGIN;
+}
+
+/**
+ * Management pages run on the Cloudflare Worker origin. Their requests use
+ * the HttpOnly session cookie; no passcode or Worker secret is sent by the
+ * browser. Public customer pages continue using the Apps Script transport.
+ */
+function callManagementApi_(action, params, timeoutMs) {
+  const requestTimeout = Number(timeoutMs) > 0 ? Number(timeoutMs) : REQUEST_TIMEOUT_MS;
+  const controller = new AbortController();
+  const timer = window.setTimeout(function () { controller.abort(); }, requestTimeout);
+  const safeParams = Object.assign({}, params || {});
+  delete safeParams.passcode;
+  delete safeParams.portalWorkerSecret;
+  delete safeParams.portalRole;
+
+  return fetch('/api/backend', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: action, params: safeParams }),
+    signal: controller.signal
+  }).then(function (response) {
+    return response.json().catch(function () {
+      return { status: 'error', message: 'The management service returned an unreadable response.' };
+    }).then(function (data) {
+      if (response.status === 401) {
+        window.location.replace('/');
+      }
+      return data;
+    });
+  }).catch(function (error) {
+    if (error && error.name === 'AbortError') throw new Error('Request timed out.');
+    throw error;
+  }).finally(function () {
+    window.clearTimeout(timer);
+  });
+}
 
 /**
  * Calls the Google Apps Script backend using JSONP (GitHub Pages is static,
@@ -19,6 +63,10 @@ const REQUEST_TIMEOUT_MS = 30000;
  */
 function callApi(action, params, timeoutMs) {
   const requestTimeout = Number(timeoutMs) > 0 ? Number(timeoutMs) : REQUEST_TIMEOUT_MS;
+
+  if (isManagementPortal()) {
+    return callManagementApi_(action, params || {}, requestTimeout);
+  }
 
   // Site status is the only endpoint intentionally exposed through GET/JSONP.
   if (action === 'getSiteStatus') {
