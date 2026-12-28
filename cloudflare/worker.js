@@ -340,14 +340,32 @@ async function requestLoginCode(request, env) {
       action: "portalRequestLoginCode",
       email: email
     });
-    // Keep allowlisted email addresses indistinguishable from unknown ones.
-    return jsonResponse({
-      status: "ok",
-      message: "If this address is authorized, a verification code has been sent."
-    });
+
+    if (result.status === "ok") {
+      return jsonResponse({
+        status: "ok",
+        message: "If this address is authorized, a verification code has been sent."
+      });
+    }
+
+    const message = String(result.message || "");
+    if (/not authorized/i.test(message)) {
+      // Keep allowlisted email addresses indistinguishable from unknown ones.
+      return jsonResponse({
+        status: "ok",
+        message: "If this address is authorized, a verification code has been sent."
+      });
+    }
+    if (/sent recently|too many verification requests/i.test(message)) {
+      return jsonResponse(
+        { status: "error", message: message },
+        429
+      );
+    }
+    throw new Error("Apps Script rejected the login-code request.");
   } catch (error) {
     return jsonResponse(
-      { status: "error", message: "The authentication service is temporarily unavailable. Try again later." },
+      { status: "error", message: "The authentication service is temporarily unavailable. Check the Apps Script deployment and try again." },
       503
     );
   }
