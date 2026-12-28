@@ -11,6 +11,7 @@
 
 document.addEventListener('DOMContentLoaded', function () {
   const gate = document.getElementById('gate');
+  const workerPortal = isManagementPortal();
   const dashboard = document.getElementById('dashboard');
   const gateError = document.getElementById('gate-error');
   const logoutBtn = document.getElementById('logout-btn');
@@ -91,7 +92,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         isAdmin = false;
         apiPasscode = passcode;
-        ownerInput.value = '';
+        document.getElementById('owner-passcode').value = '';
         enterDashboard(res.orders || []);
       })
       .catch(function () {
@@ -124,7 +125,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         isAdmin = true;
         apiPasscode = passcode;
-        adminInput.value = '';
+        document.getElementById('admin-passcode').value = '';
         enterDashboard(res.orders || []);
       })
       .catch(function () {
@@ -148,6 +149,17 @@ document.addEventListener('DOMContentLoaded', function () {
   }
 
   function logout(message) {
+    if (workerPortal) {
+      fetch('/api/logout', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}'
+      }).catch(function () {}).finally(function () {
+        window.location.replace('/');
+      });
+      return;
+    }
     clearInactivityTimer();
     sessionStorage.removeItem('adminGatePasscode');
     sessionStorage.removeItem('adminGateRole');
@@ -263,7 +275,22 @@ document.addEventListener('DOMContentLoaded', function () {
     });
   }
 
-  // Require a fresh passcode after every page load. Do not persist the secret in browser storage.
-  sessionStorage.removeItem('adminGatePasscode');
-  sessionStorage.removeItem('adminGateRole');
+  if (workerPortal) {
+    gateError.textContent = 'Checking your secure session…';
+    callApi('getAdminOrders', {}).then(function (res) {
+      if (!res || res.status !== 'ok') {
+        window.location.replace('/');
+        return;
+      }
+      isAdmin = true;
+      apiPasscode = 'worker-session';
+      enterDashboard(res.orders || []);
+    }).catch(function () {
+      window.location.replace('/');
+    });
+  } else {
+    // Legacy passcode flow is retained only for non-Worker development pages.
+    sessionStorage.removeItem('adminGatePasscode');
+    sessionStorage.removeItem('adminGateRole');
+  }
 });
