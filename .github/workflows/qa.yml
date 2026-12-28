@@ -31,5 +31,11 @@ jobs:
             node --check < "$file"
           done < <(find js apps-script -type f \( -name '*.js' -o -name '*.gs' \) -print0)
 
+      - name: Check Cloudflare Worker module syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module --check < cloudflare/worker.js
+
       - name: Check HTML IDs, local links, and release invariants
         run: python3 .github/scripts/release_qa.py
