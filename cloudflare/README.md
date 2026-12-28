@@ -21,11 +21,14 @@ Add or confirm these two secrets:
 
 Do not put either secret in source code, GitHub, or browser JavaScript.
 
-The deployment URL previously verified for the current Apps Script version was:
+The newer deployment URL previously passed basic backend checks, but those
+checks happened before the email OTP and Worker authorization handlers were
+added. It must be updated to a new Apps Script version containing the current
+`Code.gs` before the Worker login flow can work:
 
 `https://script.google.com/macros/s/AKfycbyXTWIoC8pubE0BL-025evWiITicItmIkPuCDGXVdGzoGrCeT8wAIElXENo6eGqiBM/exec`
 
-The older deployment URL must not be used unless the updated Apps Script code
+The older deployment URL must not be used unless the current Apps Script code
 has since been deployed to it.
 
 ## 2. Deploy the Worker
