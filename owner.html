@@ -48,6 +48,7 @@
           <a href="#orders-section"><span>02</span> Orders</a>
           <a href="#inbox"><span>03</span> Messages</a>
           <a href="#site-control"><span>04</span> Order availability</a>
+          <a href="#website-visits"><span>05</span> Website visits</a>
         </nav>
         <div class="owner-sidebar-footer">
           <a href="https://ahnwars.github.io/Jueh-Tailor-Shop/">View customer website</a>
@@ -127,6 +128,21 @@
               <div id="recent-orders" class="owner-recent-orders">
                 <p class="owner-empty">Order information will appear here after login.</p>
               </div>
+            </article>
+            <article class="owner-panel owner-visitor-panel" id="website-visits" aria-label="Website visits">
+              <div class="owner-panel-heading">
+                <div><p class="owner-eyebrow">Customer website</p><h3>Visitor activity</h3></div>
+                <button type="button" class="owner-text-link" id="refresh-visits">Refresh</button>
+              </div>
+              <div class="owner-visitor-metrics" aria-label="Website visit totals">
+                <div class="owner-visitor-metric"><span>Today</span><strong id="visits-today">—</strong></div>
+                <div class="owner-visitor-metric"><span>Last 7 days</span><strong id="visits-week">—</strong></div>
+                <div class="owner-visitor-metric"><span>All time</span><strong id="visits-total">—</strong></div>
+              </div>
+              <div id="recent-visits" class="owner-visitor-list" aria-live="polite">
+                <p class="owner-empty">Website activity will appear after the first recorded visit.</p>
+              </div>
+              <p class="owner-panel-note" id="visits-updated">Updates automatically every minute. Counts are anonymous browser-tab sessions, not identified people.</p>
             </article>
           </div>
         </section>
