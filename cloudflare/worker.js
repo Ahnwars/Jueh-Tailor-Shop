@@ -345,10 +345,10 @@ async function requestLoginCode(request, env) {
       message: "If this address is authorized, a verification code has been sent."
     });
   } catch (error) {
-    return jsonResponse({
-      status: "ok",
-      message: "If this address is authorized, a verification code has been sent."
-    });
+    return jsonResponse(
+      { status: "error", message: "The authentication service is temporarily unavailable. Try again later." },
+      503
+    );
   }
 }
 
