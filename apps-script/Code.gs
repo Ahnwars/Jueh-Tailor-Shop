@@ -597,6 +597,7 @@ function authorizePortalAction_(action, p) {
     getRoster: true,
     getInbox: true,
     getUnreadCounts: true,
+    getWebsiteAnalytics: true,
     getDesignImage: true
   };
 
@@ -626,6 +627,131 @@ function authorizePortalAction_(action, p) {
 /* ---------- End private management portal authentication ---------- */
 
 
+
+function getWebsiteVisitsSheet_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName('WebsiteVisits');
+  if (!sheet) sheet = ss.insertSheet('WebsiteVisits');
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(['Timestamp', 'Entry Page', 'Referrer Domain']);
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+/**
+ * Public, anonymous website-entry counter.
+ * A random browser-tab token prevents duplicate counts during one tab session.
+ * The token is hashed for cache lookup and is never written to the spreadsheet.
+ */
+function recordWebsiteVisit_(p) {
+  var visitorId = String(p.visitorId || '').trim();
+  if (!/^[0-9a-f-]{32,40}$/i.test(visitorId)) {
+    return errorOut_('Invalid visitor session.');
+  }
+
+  var page = String(p.page || '').trim();
+  var allowedPages = ['Home', 'Order tracking', 'Privacy & terms'];
+  if (allowedPages.indexOf(page) === -1) return errorOut_('Invalid page.');
+
+  var referrer = String(p.referrer || '').trim().toLowerCase();
+  if (referrer.length > 120 || (referrer && !/^[a-z0-9.-]+$/.test(referrer))) {
+    referrer = '';
+  }
+
+  var cache = CacheService.getScriptCache();
+  var visitKey = 'jt_website_visit_' + hashToken_(visitorId).substring(0, 40);
+  var rateKey = 'jt_website_visit_rate_' + Math.floor(Date.now() / 300000);
+  var lock = LockService.getScriptLock();
+  var locked = false;
+
+  try {
+    lock.waitLock(5000);
+    locked = true;
+
+    if (cache.get(visitKey)) {
+      return jsonOut_({ status: 'ok', recorded: false, reason: 'already_counted' });
+    }
+
+    // Limit public writes to 50 new browser sessions per five-minute window.
+    // This is intentionally generous for the shop while reducing log abuse.
+    var rateCount = Number(cache.get(rateKey) || 0);
+    if (rateCount >= 50) {
+      return jsonOut_({ status: 'ok', recorded: false, reason: 'rate_limited' });
+    }
+
+    var sheet = getWebsiteVisitsSheet_();
+    sheet.appendRow([new Date(), page, referrer || 'Direct']);
+    cache.put(visitKey, '1', 1800);
+    cache.put(rateKey, String(rateCount + 1), 600);
+
+    return jsonOut_({ status: 'ok', recorded: true });
+  } catch (err) {
+    Logger.log('Website visit logging warning: ' + err.message);
+    return errorOut_('Visit could not be recorded.');
+  } finally {
+    if (locked) {
+      try { lock.releaseLock(); } catch (ignoreVisitLock) {}
+    }
+  }
+}
+
+function getWebsiteAnalytics_() {
+  var sheet = getWebsiteVisitsSheet_();
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) {
+    return jsonOut_({
+      status: 'ok',
+      visitsToday: 0,
+      visitsLast7Days: 0,
+      visitsAllTime: 0,
+      recentVisits: []
+    });
+  }
+
+  // Read a bounded history window for dashboard speed. The all-time count
+  // remains exact because each row represents one counted browser-tab session.
+  var startRow = Math.max(2, lastRow - 4999);
+  var rows = sheet.getRange(startRow, 1, lastRow - startRow + 1, 3).getValues();
+  var now = new Date();
+  var todayKey = Utilities.formatDate(now, 'Asia/Manila', 'yyyy-MM-dd');
+  var weekCutoff = now.getTime() - (7 * 24 * 60 * 60 * 1000);
+  var visitsToday = 0;
+  var visitsLast7Days = 0;
+  var recentVisits = [];
+
+  rows.forEach(function (row) {
+    var date = row[0] instanceof Date ? row[0] : new Date(row[0]);
+    if (isNaN(date.getTime())) return;
+
+    if (Utilities.formatDate(date, 'Asia/Manila', 'yyyy-MM-dd') === todayKey) {
+      visitsToday++;
+    }
+    if (date.getTime() >= weekCutoff && date.getTime() <= now.getTime()) {
+      visitsLast7Days++;
+    }
+
+    recentVisits.push({
+      timestamp: date.toISOString(),
+      page: String(row[1] || 'Website'),
+      referrer: String(row[2] || 'Direct')
+    });
+  });
+
+  recentVisits.sort(function (a, b) {
+    return new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime();
+  });
+
+  return jsonOut_({
+    status: 'ok',
+    visitsToday: visitsToday,
+    visitsLast7Days: visitsLast7Days,
+    visitsAllTime: lastRow - 1,
+    recentVisits: recentVisits.slice(0, 12)
+  });
+}
+
+
 function handleRequest_(p, method) {
   var action = String(p.action || '').trim();
   method = String(method || 'GET').toUpperCase();
@@ -637,12 +763,16 @@ function handleRequest_(p, method) {
   if (action === 'portalRequestLoginCode') return requestPortalLoginCode_(p);
   if (action === 'portalVerifyLoginCode') return verifyPortalLoginCode_(p);
 
+  // Anonymous visitor counting is public; dashboard analytics remains protected.
+  if (action === 'recordWebsiteVisit') return recordWebsiteVisit_(p);
+
   // Every management operation must be forwarded by the authenticated Worker.
   // Public customer actions (newOrder, lookupOrder, chat, recovery, uploads and
   // customer messages) remain available through the existing public website.
   var portalAuthorizationError = authorizePortalAction_(action, p);
   if (portalAuthorizationError) return portalAuthorizationError;
 
+  if (action === 'getWebsiteAnalytics') return getWebsiteAnalytics_();
 
   if (action === 'newOrder') {
     if (!siteIsOpen_()) return errorOut_('Orders are currently paused. Please check back later.');
