@@ -5,7 +5,7 @@
  */
 
 const SHEETS_WEBAPP_URL =
-  'https://script.google.com/macros/s/AKfycbyXTWIoC8pubE0BL-025evWiITicItmIkPuCDGXVdGzoGrCeT8wAIElXENo6eGqiBM/exec';
+  'https://script.google.com/macros/s/AKfycbzG5sf6JQODommsPaBFb3Vu56u_knG35Hgp84FYmwOzZ48KfBHpBhbGoIjOUjLBVCRv/exec';
 
 // Also expose on window so other scripts (home.js uploadDesignFile) can reach it
 window.SHEETS_WEBAPP_URL = SHEETS_WEBAPP_URL;
