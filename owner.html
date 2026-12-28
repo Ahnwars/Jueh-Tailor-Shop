@@ -27,13 +27,13 @@
       <div class="card">
         <p class="owner-eyebrow">Private management</p>
         <h2>Owner Access</h2>
-        <p class="intro">Enter your passcode to view business performance and manage orders.</p>
-        <div class="field">
+        <p class="intro">Your approved email verification is being checked. This dashboard opens only with an active secure session.</p>
+        <div class="field hidden">
           <label for="passcode">Passcode</label>
-          <input type="password" id="passcode" autocomplete="current-password" placeholder="Enter owner passcode">
+          <input type="password" id="passcode" autocomplete="current-password" placeholder="Not used on the secure portal">
         </div>
-        <button class="btn btn-primary btn-block" id="login-btn">Enter Dashboard</button>
-        <div class="error-text" id="gate-error"></div>
+        <button class="btn btn-primary btn-block hidden" id="login-btn" type="button">Continue</button>
+        <div class="error-text" id="gate-error">Checking your secure session…</div>
       </div>
     </div>
 
@@ -50,7 +50,7 @@
           <a href="#site-control"><span>04</span> Order availability</a>
         </nav>
         <div class="owner-sidebar-footer">
-          <a href="index.html">View customer website</a>
+          <a href="https://ahnwars.github.io/Jueh-Tailor-Shop/">View customer website</a>
           <small>Manolo Fortich, Bukidnon</small>
         </div>
       </aside>
