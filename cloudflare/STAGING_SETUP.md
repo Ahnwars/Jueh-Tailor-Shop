@@ -53,6 +53,7 @@ After saving the variables and secrets, deploy the Worker and open the health ch
 - `paymentMode: test-only`
 - `backendConfigured: true`
 - `webhookConfigured: true`
+- `testKeyConfigured: true`
 - `livePayments: false`
 
 ## 3. Register the PayMongo test webhook
@@ -67,7 +68,7 @@ checkout_session.payment.paid
 
 Copy that test webhook's signing secret into the Cloudflare Worker secret named `PAYMONGO_TEST_WEBHOOK_SECRET`.
 
-The staging Worker rejects live-mode webhook events. The Apps Script test key must begin with `sk_test_`.
+The staging Worker rejects live-mode webhook events. It also checks the staging Apps Script privately before enabling the customer payment button; the check confirms that `PAYMONGO_SECRET_KEY` is a test key and live payments are disabled. The Apps Script test key must begin with `sk_test_`.
 
 ## 4. Test only with staging records
 
