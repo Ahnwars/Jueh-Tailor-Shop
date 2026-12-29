@@ -304,7 +304,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
     if (onlinePaymentActions) {
       var orderAccepted = String(order['Status'] || '').trim() === 'Ongoing';
-      if (orderAccepted && totalCents > 0 && balanceCents > 0) {
+      if (window.JT_ONLINE_PAYMENTS_ENABLED === true && orderAccepted && totalCents > 0 && balanceCents > 0) {
         onlinePaymentActions.classList.remove('hidden');
       } else {
         onlinePaymentActions.classList.add('hidden');
