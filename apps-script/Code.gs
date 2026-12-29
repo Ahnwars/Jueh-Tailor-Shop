@@ -793,15 +793,17 @@ function getDesignImage_(p) {
   try {
     var folderIterator = DriveApp.getFoldersByName(DESIGN_FOLDER_NAME);
     if (!folderIterator.hasNext()) return errorOut_('The design storage folder could not be found.');
-    var designFolder = folderIterator.next();
+    var designFolderIds = {};
+    while (folderIterator.hasNext()) designFolderIds[folderIterator.next().getId()] = true;
     var file = DriveApp.getFileById(idMatch[1]);
 
     // Do not turn this endpoint into a general Drive-file reader. The file
-    // must be inside the private folder used by the customer upload workflow.
+    // must be inside one of the shop's specifically named private design folders.
+    // Checking every exact-name folder also handles older duplicate folders.
     var parents = file.getParents();
     var belongsToDesignFolder = false;
     while (parents.hasNext()) {
-      if (parents.next().getId() === designFolder.getId()) {
+      if (designFolderIds[parents.next().getId()]) {
         belongsToDesignFolder = true;
         break;
       }
@@ -816,31 +818,37 @@ function getDesignImage_(p) {
       return errorOut_('This design file is larger than the supported 5 MB limit.');
     }
 
+    // Drive thumbnails can be JPEGs even when the uploaded file is PNG or
+    // WEBP. Always return a MIME type that matches the bytes sent to the browser.
     var blob = file.getBlob();
+    var responseMimeType = mimeType;
     if (p.thumb && mimeType.indexOf('image/') === 0) {
       try {
         var thumbnail = file.getThumbnail();
-        if (thumbnail && thumbnail.getBytes().length > 0) blob = thumbnail;
+        if (thumbnail) {
+          var thumbnailMimeType = String(thumbnail.getContentType() || '').toLowerCase();
+          var thumbnailBytes = thumbnail.getBytes();
+          var supportedThumbnail = thumbnailMimeType === 'image/jpeg' ||
+            thumbnailMimeType === 'image/png' || thumbnailMimeType === 'image/webp';
+          if (supportedThumbnail && thumbnailBytes && thumbnailBytes.length > 0 &&
+              thumbnailBytes.length <= MAX_UPLOAD_BYTES) {
+            blob = thumbnail;
+            responseMimeType = thumbnailMimeType;
+          }
+        }
       } catch (thumbnailError) {
-        // The original image remains a valid fallback when Drive has no thumbnail.
+        // Use the original file if Drive cannot produce a supported thumbnail.
       }
     }
 
     var bytes = blob.getBytes();
-    var responseMimeType = String(blob.getContentType() || mimeType).toLowerCase();
-    if (!bytes || !bytes.length || bytes.length > MAX_UPLOAD_BYTES) {
-      return errorOut_('The design file could not be read or is too large.');
-    }
-    if (responseMimeType.indexOf('image/') === 0 &&
-        responseMimeType !== 'image/jpeg' &&
-        responseMimeType !== 'image/png' &&
-        responseMimeType !== 'image/webp') {
-      responseMimeType = mimeType;
+    if (!Object.prototype.hasOwnProperty.call(ALLOWED_MIME_TYPES, responseMimeType)) {
       blob = file.getBlob();
       bytes = blob.getBytes();
-    }
-    if (!Object.prototype.hasOwnProperty.call(ALLOWED_MIME_TYPES, responseMimeType)) {
       responseMimeType = mimeType;
+    }
+    if (!bytes || !bytes.length || bytes.length > MAX_UPLOAD_BYTES) {
+      return errorOut_('The design file could not be read or is too large.');
     }
 
     return jsonOut_({
