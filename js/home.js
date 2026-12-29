@@ -755,12 +755,15 @@ function setupOrderForm() {
         if (chosen) chosen.classList.add('hidden');
         if (dropUi) dropUi.style.display = '';
       })
-      .catch(function () {
-        submitting = false;
-        submitBtn.disabled = false;
-        submitBtn.textContent = 'Send Order Request';
+      .catch(function (requestError) {
+        // A lost response does not prove the order failed. Keep the form locked
+        // so a second click cannot create a duplicate order.
+        submitting = true;
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Confirmation pending';
         message.className = 'form-message error show';
-        message.textContent = 'We could not confirm the order response. It may still have been received. Please check with the shop before submitting again.';
+        message.textContent = 'We could not confirm the order response. It may still have been received. Do not submit again yet. Please check with the shop first. ' +
+          (requestError && requestError.message ? 'Connection detail: ' + requestError.message : '');
       });
   }
 
