@@ -100,6 +100,15 @@ async function callStagingAppsScript(env, payload) {
   return result;
 }
 
+async function stagingTestKeyReady(env) {
+  try {
+    const result = await callStagingAppsScript(env, { action: "getPayMongoTestConfig" });
+    return Boolean(result && result.status === "ok" && result.testModeReady === true);
+  } catch (error) {
+    return false;
+  }
+}
+
 async function readJson(request, maxBytes) {
   const raw = await request.text();
   if (new TextEncoder().encode(raw).byteLength > (maxBytes || 3000)) {
@@ -269,9 +278,10 @@ async function serveAsset(path, env) {
     try { publicUrl = stagingAppsScriptUrl(env); } catch (error) {}
     const backendReady = Boolean(publicUrl && String(env.PORTAL_WORKER_SECRET || "").length >= 24);
     const webhookReady = String(env.PAYMONGO_TEST_WEBHOOK_SECRET || "").length >= 20;
+    const testKeyReady = backendReady && webhookReady && await stagingTestKeyReady(env);
     const config = "window.JT_STAGING_APPS_SCRIPT_URL = " + JSON.stringify(publicUrl) + ";\n" +
       "window.JT_PAYMENT_API_URL = new URL('/api/payments/create-checkout', window.location.origin).toString();\n" +
-      "window.JT_ONLINE_PAYMENTS_ENABLED = " + JSON.stringify(backendReady && webhookReady) + ";\n";
+      "window.JT_ONLINE_PAYMENTS_ENABLED = " + JSON.stringify(testKeyReady) + ";\n";
     return text(config, CONTENT_TYPES.js);
   }
 
@@ -307,6 +317,11 @@ export default {
         paymentMode: "test-only",
         backendConfigured: backendConfigured && String(env.PORTAL_WORKER_SECRET || "").length >= 24,
         webhookConfigured: String(env.PAYMONGO_TEST_WEBHOOK_SECRET || "").length >= 20,
+        testKeyConfigured: backendConfigured &&
+          String(env.PORTAL_WORKER_SECRET || "").length >= 24 &&
+          String(env.PAYMONGO_TEST_WEBHOOK_SECRET || "").length >= 20
+            ? await stagingTestKeyReady(env)
+            : false,
         livePayments: false
       }, 200);
     }
