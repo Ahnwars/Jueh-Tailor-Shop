@@ -2,7 +2,7 @@ name: Release QA
 
 on:
   push:
-    branches: [main, b, augustus-octavian]
+    branches: [main, b, augustus-octavian, payment-staging]
   pull_request:
     branches: [main]
 
@@ -36,6 +36,7 @@ jobs:
         run: |
           set -euo pipefail
           node --input-type=module --check < cloudflare/worker.js
+          node --input-type=module --check < cloudflare/staging-worker.js
 
       - name: Check HTML IDs, local links, and release invariants
         run: python3 .github/scripts/release_qa.py
