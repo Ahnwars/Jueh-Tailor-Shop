@@ -4,8 +4,7 @@
  * escaping text for safe HTML, formatting dates, and the page transition.
  */
 
-const SHEETS_WEBAPP_URL =
-  'https://script.google.com/macros/s/AKfycbywRaHZ6ad9LeO1Ql_tHPUOO2uaMfux8UsUaE4iQ3gGvL0CuA3vz-8-BXH-STmgGXM/exec';
+const SHEETS_WEBAPP_URL = String(window.JT_STAGING_APPS_SCRIPT_URL || '').trim();
 
 // Also expose on window so other scripts (home.js uploadDesignFile) can reach it
 window.SHEETS_WEBAPP_URL = SHEETS_WEBAPP_URL;
@@ -63,6 +62,10 @@ function callManagementApi_(action, params, timeoutMs) {
  */
 function callApi(action, params, timeoutMs) {
   const requestTimeout = Number(timeoutMs) > 0 ? Number(timeoutMs) : REQUEST_TIMEOUT_MS;
+
+  if (!SHEETS_WEBAPP_URL) {
+    return Promise.reject(new Error('The isolated staging backend has not been configured yet.'));
+  }
 
   if (isManagementPortal()) {
     return callManagementApi_(action, params || {}, requestTimeout);
