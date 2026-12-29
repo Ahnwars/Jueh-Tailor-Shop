@@ -150,12 +150,13 @@ OrderBoard.prototype.renderCard = function (order, index) {
 
   // Design file: the preview is fetched through the backend after the cards
   // render, so the owner never needs to be signed in to Google Drive.
-  const fileHtml = order['Design File']
+  const hasDesignFile = String(order['Design File'] || '').trim() !== '';
+  const fileHtml = hasDesignFile
     ? '<div class="order-file">' +
-        '<button type="button" class="design-preview" data-act="view-design" data-order-id="' + escapeHtml(orderId) + '" aria-label="View design">Loading…</button>' +
-        '<button type="button" class="file-link" data-act="view-design"> View full design</button>' +
+        '<button type="button" class="design-preview" data-act="view-design" data-order-id="' + escapeHtml(orderId) + '" aria-label="View design">Loading preview…</button>' +
+        '<button type="button" class="file-link" data-act="view-design">View full design</button>' +
       '</div>'
-    : '';
+    : '<div class="order-file order-file-missing"><span class="design-file-empty">No design file was attached to this order.</span></div>';
   const confirmedDeadline = String(order['Confirmed Deadline'] || '').trim();
   const deadlineHtml =
     '<section class="deadline-editor" aria-label="Confirmed order deadline">' +
@@ -926,13 +927,25 @@ OrderBoard.prototype.fetchDesign = function (orderId, thumb) {
   if (!this.designCache[key]) {
     this.designCache[key] = callApi('getDesignImage',
       { passcode: this.getPasscode(), orderId: orderId, thumb: !!thumb }, 60000)
-      .then(function (res) { return res && res.status === 'ok' ? res : null; })
-      .catch(function () { return null; });
+      .then(function (res) {
+        if (!res || res.status !== 'ok') {
+          delete self.designCache[key];
+          return {
+            status: 'error',
+            message: (res && res.message) || 'The design service did not return a file.'
+          };
+        }
+        return res;
+      })
+      .catch(function (error) {
+        delete self.designCache[key];
+        return {
+          status: 'error',
+          message: error && error.message ? error.message : 'Could not reach the design service.'
+        };
+      });
   }
-  return this.designCache[key].then(function (res) {
-    if (!res) delete self.designCache[key];
-    return res;
-  });
+  return this.designCache[key];
 };
 
 OrderBoard.prototype.loadThumbs = function () {
@@ -944,14 +957,21 @@ OrderBoard.prototype.loadThumbs = function () {
     if (!el) return;
     self.fetchDesign(el.dataset.orderId, true).then(function (res) {
       if (!el.isConnected) return;
-      if (res && res.mimeType.indexOf('image/') === 0) {
+      if (res && res.status === 'ok' && res.mimeType.indexOf('image/') === 0) {
         const img = new Image();
-        img.alt = 'Design preview';
+        img.alt = 'Customer design preview';
         img.src = 'data:' + res.mimeType + ';base64,' + res.data;
         el.textContent = '';
         el.appendChild(img);
+        el.title = 'View the attached design';
+        el.classList.remove('design-preview-error');
+      } else if (res && res.status === 'ok') {
+        el.textContent = res.mimeType === 'application/pdf' ? 'Open PDF' : 'Open file';
+        el.title = 'Open the attached design file';
       } else {
-        el.textContent = 'Open file';
+        el.textContent = 'Preview unavailable';
+        el.title = (res && res.message) || 'The design preview could not be loaded.';
+        el.classList.add('design-preview-error');
       }
     }).then(next, next);
   }
@@ -992,8 +1012,8 @@ OrderBoard.prototype.openDesign = function (orderId) {
   box.classList.remove('hidden');
 
   this.fetchDesign(orderId, false).then(function (res) {
-    if (!res) {
-      body.textContent = 'Could not load the design file. Please try again.';
+    if (!res || res.status !== 'ok') {
+      body.textContent = (res && res.message) || 'Could not load the design file. Please try again.';
       return;
     }
     const url = base64ToBlobUrl(res.data, res.mimeType);
