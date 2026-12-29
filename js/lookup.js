@@ -21,6 +21,11 @@ document.addEventListener('DOMContentLoaded', function () {
   var noteBox      = document.getElementById('note-box');
   var noteText     = document.getElementById('note-text');
   var copyBtn      = document.getElementById('copy-btn');
+  var onlinePaymentActions = document.getElementById('online-payment-actions');
+  var payOnlineBtn = document.getElementById('pay-online-btn');
+  var onlinePaymentFeedback = document.getElementById('online-payment-feedback');
+  var paymentReturnStatus = document.getElementById('payment-return-status');
+  var paymentReturnKind = '';
 
   var forgotToggle  = document.getElementById('forgot-toggle');
   var recoverCard   = document.getElementById('recover-card');
@@ -91,6 +96,7 @@ document.addEventListener('DOMContentLoaded', function () {
           detailRow('Ordered on', formatDate(res.order['Timestamp'])) +
           detailRow('Requested by', formatDay(res.order['Needed By'])) +
           detailRow('Confirmed deadline', res.order['Confirmed Deadline'] ? formatDay(res.order['Confirmed Deadline']) : 'Not yet confirmed');
+        updateCustomerPayment(res.order);
         if (res.order['Owner Note']) {
           noteBox.classList.remove('hidden');
           noteText.textContent = res.order['Owner Note'];
@@ -296,6 +302,16 @@ document.addEventListener('DOMContentLoaded', function () {
           ' · Payment status: ' + status
         : 'The shop has not entered a confirmed quotation yet. No payment is due through this website.';
     }
+    if (onlinePaymentActions) {
+      if (totalCents > 0 && balanceCents > 0) onlinePaymentActions.classList.remove('hidden');
+      else onlinePaymentActions.classList.add('hidden');
+    }
+    if (paymentReturnStatus && paymentReturnKind === 'success') {
+      paymentReturnStatus.classList.remove('hidden');
+      paymentReturnStatus.textContent = balanceCents === 0
+        ? 'Payment confirmed. The updated balance is now shown above.'
+        : 'You returned from checkout. We are waiting for PayMongo to confirm the payment. Refresh in a moment if the balance has not changed. Do not pay again until you check the order status.';
+    }
   }
 
   /* ── main lookup ── */
@@ -367,6 +383,65 @@ document.addEventListener('DOMContentLoaded', function () {
       });
   }
 
+
+  function beginOnlinePayment() {
+    if (!lastOrderId || !lastContact || !payOnlineBtn) return;
+    if (payOnlineBtn.disabled) return;
+
+    payOnlineBtn.disabled = true;
+    payOnlineBtn.textContent = 'Preparing secure checkout…';
+    if (onlinePaymentFeedback) onlinePaymentFeedback.textContent = '';
+
+    try {
+      sessionStorage.setItem('jt_pending_lookup', JSON.stringify({
+        orderId: lastOrderId,
+        contact: lastContact
+      }));
+    } catch (storageError) {}
+
+    fetch('https://jueh-tailoring-portal.crissahnwarl.workers.dev/api/payments/create-checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderId: lastOrderId, contact: lastContact })
+    })
+      .then(function (response) {
+        return response.json().catch(function () {
+          return { status: 'error', message: 'The payment service returned an unreadable response.' };
+        }).then(function (data) {
+          return { ok: response.ok, data: data };
+        });
+      })
+      .then(function (result) {
+        var data = result.data || {};
+        if (!result.ok || data.status !== 'ok' || !data.checkoutUrl) {
+          throw new Error(data.message || 'Online checkout is not available right now.');
+        }
+        var checkoutUrl;
+        try { checkoutUrl = new URL(data.checkoutUrl); }
+        catch (urlError) { throw new Error('The payment provider returned an invalid checkout link.'); }
+        if (checkoutUrl.protocol !== 'https:' || checkoutUrl.hostname !== 'checkout.paymongo.com') {
+          throw new Error('The payment provider returned an unsafe checkout link.');
+        }
+        try {
+          sessionStorage.setItem('jt_pending_lookup', JSON.stringify({
+            orderId: lastOrderId,
+            contact: lastContact
+          }));
+        } catch (storageError) {}
+        window.location.assign(checkoutUrl.toString());
+      })
+      .catch(function (error) {
+        payOnlineBtn.disabled = false;
+        payOnlineBtn.textContent = 'Pay remaining balance with GCash or Maya';
+        if (onlinePaymentFeedback) {
+          onlinePaymentFeedback.textContent = error && error.message
+            ? error.message
+            : 'Could not start checkout. Please try again or contact the shop.';
+        }
+      });
+  }
+
+  if (payOnlineBtn) payOnlineBtn.addEventListener('click', beginOnlinePayment);
   checkBtn.addEventListener('click', runLookup);
   orderIdInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') runLookup(); });
   contactInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') runLookup(); });
@@ -476,6 +551,14 @@ document.addEventListener('DOMContentLoaded', function () {
 
   // Support older links, then immediately remove contact details from the URL.
   var params = new URLSearchParams(window.location.search);
+  paymentReturnKind = params.get('payment') || '';
+  if (paymentReturnStatus && paymentReturnKind === 'success') {
+    paymentReturnStatus.classList.remove('hidden');
+    paymentReturnStatus.textContent = 'Checkout completed. Checking the payment status with Jueh Tailoring…';
+  } else if (paymentReturnStatus && paymentReturnKind === 'cancelled') {
+    paymentReturnStatus.classList.remove('hidden');
+    paymentReturnStatus.textContent = 'Checkout was cancelled. No online payment has been recorded by this order system.';
+  }
   var prefilledId = (pendingLookup && pendingLookup.orderId) || params.get('orderId');
   var prefilledContact = (pendingLookup && pendingLookup.contact) || params.get('contact');
   if (window.location.search) {
