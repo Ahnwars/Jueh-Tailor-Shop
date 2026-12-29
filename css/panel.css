@@ -177,6 +177,58 @@ main {
   font-size: 11px;
 }
 
+/* ── Online payment checkout ── */
+
+.customer-payment {
+  margin: 18px 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.customer-payment h3 {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+.payment-instructions {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.online-payment-actions {
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--page);
+}
+.online-payment-actions .btn {
+  width: 100%;
+}
+.online-payment-caption {
+  margin: 9px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+.online-payment-feedback,
+.payment-return-status {
+  margin: 9px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.payment-return-status {
+  padding: 10px 12px;
+  border-left: 3px solid var(--rust);
+  background: var(--page);
+}
+.online-payment-feedback:empty {
+  display: none;
+}
+
 .note-box {
   margin-bottom: 16px;
   padding: 13px 16px;
