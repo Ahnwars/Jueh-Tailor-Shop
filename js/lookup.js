@@ -403,7 +403,7 @@ document.addEventListener('DOMContentLoaded', function () {
       }));
     } catch (storageError) {}
 
-    fetch('https://jueh-tailoring-portal.crissahnwarl.workers.dev/api/payments/create-checkout', {
+    fetch(window.JT_PAYMENT_API_URL || '/api/payments/create-checkout', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ orderId: lastOrderId, contact: lastContact })
