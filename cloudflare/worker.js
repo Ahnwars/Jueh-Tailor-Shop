@@ -325,6 +325,169 @@ async function callAppsScript(env, payload) {
   return data;
 }
 
+
+const PAYMENT_SITE_ORIGIN = "https://ahnwars.github.io";
+
+function paymentCorsHeaders(origin) {
+  return {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Max-Age": "600",
+    "Vary": "Origin"
+  };
+}
+
+async function createPublicPaymentCheckout(request, env) {
+  const origin = request.headers.get("Origin") || "";
+  if (origin !== PAYMENT_SITE_ORIGIN) {
+    return jsonResponse({ status: "error", message: "This payment request is not allowed." }, 403);
+  }
+  const cors = paymentCorsHeaders(origin);
+  if (!(request.headers.get("Content-Type") || "").toLowerCase().includes("application/json")) {
+    return jsonResponse({ status: "error", message: "Invalid payment request." }, 415, cors);
+  }
+
+  let body;
+  try { body = await readJsonBody(request, 3000); }
+  catch (error) {
+    return jsonResponse({ status: "error", message: "Invalid payment request." }, 400, cors);
+  }
+
+  const orderId = String(body.orderId || "").trim();
+  const contact = String(body.contact || "").trim();
+  if (!orderId || orderId.length > 80 || !contact || contact.length > 150) {
+    return jsonResponse({ status: "error", message: "Enter your Order ID and original contact details." }, 400, cors);
+  }
+
+  try {
+    const result = await callAppsScript(env, {
+      action: "createOnlineCheckout",
+      orderId: orderId,
+      contact: contact
+    });
+    if (!result || result.status !== "ok") {
+      const configured = /not configured|disabled|testing online checkout/i.test(String(result && result.message || ""));
+      return jsonResponse({
+        status: "error",
+        message: String(result && result.message || "Online checkout could not be started.")
+      }, configured ? 503 : 400, cors);
+    }
+
+    let checkout;
+    try { checkout = new URL(String(result.checkoutUrl || "")); }
+    catch (error) { return jsonResponse({ status: "error", message: "The checkout link is invalid." }, 502, cors); }
+    if (checkout.protocol !== "https:" || checkout.hostname !== "checkout.paymongo.com") {
+      return jsonResponse({ status: "error", message: "The checkout provider returned an unsafe link." }, 502, cors);
+    }
+
+    return jsonResponse({
+      status: "ok",
+      checkoutUrl: checkout.toString(),
+      amount: Number(result.amount) || 0,
+      reused: Boolean(result.reused)
+    }, 200, cors);
+  } catch (error) {
+    return jsonResponse({ status: "error", message: "The online payment service is temporarily unavailable." }, 502, cors);
+  }
+}
+
+function constantTimeHexEquals(left, right) {
+  left = String(left || "").toLowerCase();
+  right = String(right || "").toLowerCase();
+  if (!left || left.length !== right.length) return false;
+  let mismatch = 0;
+  for (let i = 0; i < left.length; i++) {
+    mismatch |= left.charCodeAt(i) ^ right.charCodeAt(i);
+  }
+  return mismatch === 0;
+}
+
+async function verifyPayMongoWebhookSignature(rawBody, signatureHeader, secret, isLive) {
+  const parts = {};
+  String(signatureHeader || "").split(",").forEach((part) => {
+    const index = part.indexOf("=");
+    if (index <= 0) return;
+    parts[part.slice(0, index).trim()] = part.slice(index + 1).trim();
+  });
+  const timestamp = String(parts.t || "");
+  const supplied = isLive ? parts.li : parts.te;
+  if (!/^[0-9]{9,12}$/.test(timestamp) || !supplied) return false;
+
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const signedPayload = timestamp + "." + rawBody;
+  const digest = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode(signedPayload)
+  );
+  const expected = Array.from(new Uint8Array(digest))
+    .map((value) => value.toString(16).padStart(2, "0"))
+    .join("");
+  return constantTimeHexEquals(expected, supplied);
+}
+
+async function receivePayMongoWebhook(request, env) {
+  const secret = String(env.PAYMONGO_WEBHOOK_SECRET || "");
+  if (secret.length < 20) {
+    return jsonResponse({ status: "error", message: "Webhook verification is not configured." }, 503);
+  }
+
+  let rawBody;
+  try {
+    rawBody = await request.text();
+    if (new TextEncoder().encode(rawBody).byteLength > 1000000) {
+      return jsonResponse({ status: "error", message: "Webhook payload is too large." }, 413);
+    }
+  } catch (error) {
+    return jsonResponse({ status: "error", message: "Invalid webhook payload." }, 400);
+  }
+
+  let event;
+  try { event = JSON.parse(rawBody); }
+  catch (error) { return jsonResponse({ status: "error", message: "Invalid webhook payload." }, 400); }
+
+  const root = event && event.data ? event.data : {};
+  const attributes = root.attributes || {};
+  const eventMode = root.livemode != null ? root.livemode :
+    (attributes.livemode != null ? attributes.livemode : event.livemode);
+  const isLive = eventMode === true || String(eventMode).toLowerCase() === "true";
+  const signature = request.headers.get("Paymongo-Signature") || "";
+  let verified = false;
+  try {
+    verified = await verifyPayMongoWebhookSignature(rawBody, signature, secret, isLive);
+  } catch (error) {
+    verified = false;
+  }
+  if (!verified) {
+    return jsonResponse({ status: "error", message: "Webhook signature verification failed." }, 401);
+  }
+
+  const eventType = String(attributes.type || root.type || event.type || "");
+  if (eventType !== "checkout_session.payment.paid") {
+    return jsonResponse({ status: "ok", ignored: true }, 200);
+  }
+
+  try {
+    const result = await callAppsScript(env, {
+      action: "processPayMongoWebhook",
+      event: event
+    });
+    if (!result || result.status !== "ok") {
+      return jsonResponse({ status: "error", message: "The payment could not be reconciled." }, 500);
+    }
+    return jsonResponse({ status: "ok", processed: Boolean(result.recorded), duplicate: Boolean(result.duplicate) }, 200);
+  } catch (error) {
+    return jsonResponse({ status: "error", message: "The payment could not be reconciled." }, 500);
+  }
+}
+
 async function requestLoginCode(request, env) {
   if (!sameOriginPost(request)) return jsonResponse({ status: "error", message: "Request rejected." }, 403);
   let body;
@@ -508,6 +671,18 @@ export default {
     try {
       const url = new URL(request.url);
       const path = url.pathname;
+
+      if (request.method === "OPTIONS" && path === "/api/payments/create-checkout") {
+        const origin = request.headers.get("Origin") || "";
+        if (origin !== PAYMENT_SITE_ORIGIN) return jsonResponse({ status: "error", message: "Request rejected." }, 403);
+        return new Response(null, { status: 204, headers: paymentCorsHeaders(origin) });
+      }
+      if (request.method === "POST" && path === "/api/payments/create-checkout") {
+        return await createPublicPaymentCheckout(request, env);
+      }
+      if (request.method === "POST" && path === "/api/payments/webhook") {
+        return await receivePayMongoWebhook(request, env);
+      }
 
       if (request.method === "GET" && path === "/") {
         const session = await readSession(request, env);
