@@ -680,6 +680,7 @@ function finishEmailQueueJob_(rowNumber, status, errorText, sentAtOrNextAttempt)
 /** Run once manually from the editor to create the queue tab and trigger. */
 function installEmailNotificationTrigger() {
   var sheet = getEmailQueueSheet_();
+  var smsSheet = getSmsQueueSheet_();
   // Touch MailApp now so Google asks for mail authorization during setup.
   var quota = MailApp.getRemainingDailyQuota();
   var triggers = ScriptApp.getProjectTriggers();
