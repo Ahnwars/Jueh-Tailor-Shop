@@ -29,6 +29,8 @@ var ORDER_HEADERS = [
 ];
 var PAYMENT_SHEET = 'PaymentHistory';
 var PAYMENT_HEADERS = ['Timestamp', 'OrderID', 'Amount', 'Method', 'Reference', 'Recorded By'];
+var ONLINE_PAYMENT_SHEET = 'OnlinePayments';
+var ONLINE_PAYMENT_HEADERS = ['Created At', 'OrderID', 'Session ID', 'Reference Number', 'Amount Cents', 'Currency', 'Checkout URL', 'Status', 'Expires At', 'Payment Method', 'Payment ID', 'Event ID', 'Paid At'];
 var ALLOWED_STATUSES = ['New', 'Ongoing', 'Done'];
 var ALLOWED_MIME_TYPES = {
   'image/jpeg': '.jpg',
@@ -184,6 +186,415 @@ function isIsoDateString_(value) {
   return date.getUTCFullYear() === year &&
     date.getUTCMonth() === month - 1 &&
     date.getUTCDate() === day;
+}
+
+
+function getOnlinePaymentsSheet_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(ONLINE_PAYMENT_SHEET);
+  if (!sheet) {
+    sheet = ss.insertSheet(ONLINE_PAYMENT_SHEET);
+    sheet.appendRow(ONLINE_PAYMENT_HEADERS);
+    sheet.setFrozenRows(1);
+    return sheet;
+  }
+  var lastColumn = Math.max(sheet.getLastColumn(), 1);
+  var headers = sheet.getRange(1, 1, 1, lastColumn).getValues()[0].map(function (v) {
+    return String(v || '').trim();
+  });
+  ONLINE_PAYMENT_HEADERS.forEach(function (header) {
+    if (headers.indexOf(header) === -1) {
+      var nextColumn = sheet.getLastColumn() + 1;
+      sheet.getRange(1, nextColumn).setValue(header);
+      headers.push(header);
+    }
+  });
+  sheet.setFrozenRows(1);
+  return sheet;
+}
+
+/**
+ * Creates a PayMongo Hosted Checkout session using a server-side API key.
+ * This action is called only by the trusted Cloudflare Worker.
+ */
+function createPayMongoCheckout_(p) {
+  var lock = LockService.getScriptLock();
+  var locked = false;
+  try {
+    lock.waitLock(15000);
+    locked = true;
+
+    var orderId = String(p.orderId || '').trim();
+    var contact = normalizeContact_(p.contact);
+    if (!orderId || orderId.length > 80 || !contact || contact.length > 150) {
+      return errorOut_('Enter a valid Order ID and the contact used for that order.');
+    }
+
+    var orderSheet = getOrdersSheet_();
+    var orderData = orderSheet.getDataRange().getValues();
+    var headers = (orderData[0] || []).map(function (v) { return String(v || '').trim(); });
+    var idCol = headers.indexOf('OrderID');
+    var contactCol = headers.indexOf('Contact');
+    var itemCol = headers.indexOf('Item Type');
+    var totalCol = headers.indexOf('Agreed Total');
+    var paidCol = headers.indexOf('Amount Paid');
+    if (idCol < 0 || contactCol < 0 || totalCol < 0 || paidCol < 0) {
+      return errorOut_('The order payment details are temporarily unavailable.');
+    }
+
+    var matchedRow = -1;
+    for (var i = 1; i < orderData.length; i++) {
+      if (String(orderData[i][idCol] || '').trim() === orderId) {
+        if (normalizeContact_(orderData[i][contactCol]) !== contact) {
+          return errorOut_('No matching order was found. Check your Order ID and contact details.');
+        }
+        matchedRow = i;
+        break;
+      }
+    }
+    if (matchedRow < 0) return errorOut_('No matching order was found. Check your Order ID and contact details.');
+
+    var totalCents = Math.round((Number(orderData[matchedRow][totalCol]) || 0) * 100);
+    var paidCents = Math.round((Number(orderData[matchedRow][paidCol]) || 0) * 100);
+    var balanceCents = Math.max(0, totalCents - paidCents);
+    if (totalCents <= 0) return errorOut_('The shop has not confirmed a quotation for this order yet.');
+    if (balanceCents < 100) return errorOut_('There is no outstanding balance to pay online.');
+
+    var secretKey = getSecret_('PAYMONGO_SECRET_KEY');
+    if (!/^sk_(test|live)_[A-Za-z0-9_]+$/.test(secretKey)) {
+      return errorOut_('Online checkout is not configured yet. Please contact the shop.');
+    }
+    if (secretKey.indexOf('sk_live_') === 0 &&
+        getSecret_('PAYMONGO_LIVE_ENABLED').toUpperCase() !== 'TRUE') {
+      return errorOut_('Live payments are disabled while the shop is testing online checkout.');
+    }
+
+    var onlineSheet = getOnlinePaymentsSheet_();
+    var onlineData = onlineSheet.getDataRange().getValues();
+    var onlineHeaders = (onlineData[0] || []).map(function (v) { return String(v || '').trim(); });
+    var onlineColumns = {
+      orderId: onlineHeaders.indexOf('OrderID'),
+      sessionId: onlineHeaders.indexOf('Session ID'),
+      reference: onlineHeaders.indexOf('Reference Number'),
+      amount: onlineHeaders.indexOf('Amount Cents'),
+      url: onlineHeaders.indexOf('Checkout URL'),
+      status: onlineHeaders.indexOf('Status'),
+      expires: onlineHeaders.indexOf('Expires At')
+    };
+    var now = new Date();
+    for (var j = 1; j < onlineData.length; j++) {
+      if (String(onlineData[j][onlineColumns.orderId] || '') !== orderId ||
+          String(onlineData[j][onlineColumns.status] || '').toUpperCase() !== 'PENDING') continue;
+      var expiryValue = onlineData[j][onlineColumns.expires];
+      var expiry = expiryValue instanceof Date ? expiryValue.getTime() : new Date(expiryValue).getTime();
+      if (isFinite(expiry) && expiry > now.getTime() &&
+          Number(onlineData[j][onlineColumns.amount]) === balanceCents &&
+          String(onlineData[j][onlineColumns.url] || '').indexOf('https://checkout.paymongo.com/') === 0) {
+        return jsonOut_({
+          status: 'ok',
+          checkoutUrl: String(onlineData[j][onlineColumns.url]),
+          sessionId: String(onlineData[j][onlineColumns.sessionId] || ''),
+          amount: balanceCents / 100,
+          reused: true
+        });
+      }
+      onlineSheet.getRange(j + 1, onlineColumns.status + 1).setValue('SUPERSEDED');
+    }
+
+    var itemName = itemCol >= 0 ? String(orderData[matchedRow][itemCol] || 'Custom order') : 'Custom order';
+    var referenceNumber = 'JT-' +
+      Utilities.formatDate(now, 'Asia/Manila', 'yyMMdd') + '-' +
+      Utilities.getUuid().replace(/-/g, '').slice(0, 12).toUpperCase();
+    var returnUrl = 'https://ahnwars.github.io/Jueh-Tailor-Shop/lookup.html';
+    var requestBody = {
+      data: {
+        attributes: {
+          line_items: [{
+            name: 'Jueh Tailoring - ' + itemName + ' (' + orderId + ')',
+            amount: balanceCents,
+            currency: 'PHP',
+            quantity: 1
+          }],
+          payment_method_types: ['gcash', 'paymaya'],
+          success_url: returnUrl + '?payment=success',
+          cancel_url: returnUrl + '?payment=cancelled',
+          reference_number: referenceNumber,
+          pass_on_fees: false,
+          metadata: {
+            order_id: orderId,
+            integration: 'jueh-tailoring'
+          }
+        }
+      }
+    };
+
+    var response = UrlFetchApp.fetch('https://api.paymongo.com/v2/checkout_sessions', {
+      method: 'post',
+      contentType: 'application/json',
+      headers: {
+        Authorization: 'Basic ' + Utilities.base64Encode(secretKey + ':'),
+        'Idempotency-Key': referenceNumber
+      },
+      payload: JSON.stringify(requestBody),
+      muteHttpExceptions: true
+    });
+    var httpStatus = response.getResponseCode();
+    if (httpStatus < 200 || httpStatus >= 300) {
+      Logger.log('PayMongo checkout creation failed with HTTP ' + httpStatus + '.');
+      return errorOut_('The payment provider could not create a checkout session. Please contact the shop.');
+    }
+
+    var providerResult;
+    try {
+      providerResult = JSON.parse(response.getContentText());
+    } catch (parseError) {
+      return errorOut_('The payment provider returned an unreadable response. Please contact the shop.');
+    }
+    var session = providerResult && providerResult.data ? providerResult.data : null;
+    var sessionAttributes = session && session.attributes ? session.attributes : {};
+    var checkoutUrl = String(sessionAttributes.checkout_url || '');
+    var sessionId = String(session && session.id || '');
+    if (!sessionId || checkoutUrl.indexOf('https://checkout.paymongo.com/') !== 0) {
+      Logger.log('PayMongo returned an incomplete checkout session.');
+      return errorOut_('The payment provider returned an invalid checkout link. Please contact the shop.');
+    }
+
+    var expiresAt = new Date(now.getTime() + 23 * 60 * 60 * 1000);
+    if (sessionAttributes.expires_at) {
+      var providerExpiry = typeof sessionAttributes.expires_at === 'number'
+        ? new Date(sessionAttributes.expires_at * 1000)
+        : new Date(sessionAttributes.expires_at);
+      if (!isNaN(providerExpiry.getTime()) && providerExpiry.getTime() > now.getTime()) {
+        expiresAt = providerExpiry;
+      }
+    }
+
+    onlineSheet.appendRow([
+      now, orderId, sessionId, referenceNumber, balanceCents, 'PHP',
+      checkoutUrl, 'PENDING', expiresAt, '', '', '', ''
+    ]);
+    SpreadsheetApp.flush();
+
+    return jsonOut_({
+      status: 'ok',
+      checkoutUrl: checkoutUrl,
+      sessionId: sessionId,
+      amount: balanceCents / 100,
+      reused: false
+    });
+  } catch (err) {
+    Logger.log('PayMongo checkout error: ' + (err && err.message ? err.message : err));
+    return errorOut_('Online checkout could not be started. Please try again or contact the shop.');
+  } finally {
+    if (locked) {
+      try { lock.releaseLock(); } catch (ignoreLock) {}
+    }
+  }
+}
+
+/**
+ * Applies a signed, trusted PayMongo checkout-paid event exactly once.
+ * Signature validation is performed by Cloudflare before this action is called.
+ */
+function processPayMongoWebhook_(p) {
+  var event = p.event || {};
+  var root = event.data || {};
+  var rootAttributes = root.attributes || {};
+  var eventType = String(rootAttributes.type || root.type || event.type || '');
+  if (eventType !== 'checkout_session.payment.paid') {
+    return jsonOut_({ status: 'ok', ignored: true });
+  }
+
+  var session = rootAttributes.data || root.data || null;
+  var sessionAttributes = session && session.attributes ? session.attributes : {};
+  var sessionId = String(session && session.id || '');
+  var referenceNumber = String(sessionAttributes.reference_number || '');
+  if (!sessionId) return errorOut_('The payment event did not contain a checkout session ID.');
+
+  var payments = Array.isArray(sessionAttributes.payments) ? sessionAttributes.payments : [];
+  var paidPayment = null;
+  for (var i = 0; i < payments.length; i++) {
+    var paymentAttributes = payments[i] && payments[i].attributes ? payments[i].attributes : {};
+    if (String(paymentAttributes.status || payments[i].status || '').toLowerCase() === 'paid') {
+      paidPayment = payments[i];
+      break;
+    }
+  }
+  if (!paidPayment) return errorOut_('The paid checkout event did not include a paid payment record.');
+
+  var paidAttributes = paidPayment.attributes || {};
+  var amountCents = Math.round(Number(paidAttributes.amount));
+  var currency = String(paidAttributes.currency || 'PHP').toUpperCase();
+  if (!isFinite(amountCents) || amountCents <= 0 || currency !== 'PHP') {
+    return errorOut_('The payment amount or currency is invalid.');
+  }
+
+  var eventId = String(root.id || event.id || ('checkout:' + sessionId));
+  var liveMode = root.livemode;
+  if (liveMode == null) liveMode = rootAttributes.livemode;
+  var secretKey = getSecret_('PAYMONGO_SECRET_KEY');
+  if (!secretKey) return errorOut_('The payment provider is not configured.');
+  var keyIsLive = secretKey.indexOf('sk_live_') === 0;
+  if (liveMode != null && Boolean(liveMode) !== keyIsLive) {
+    return errorOut_('The payment event mode does not match the configured payment key.');
+  }
+
+  var source = paidAttributes.source || {};
+  var sourceType = String(source.type || '').toLowerCase();
+  var paymentMethod = sourceType === 'gcash' ? 'PayMongo GCash' :
+    (sourceType === 'paymaya' || sourceType === 'maya') ? 'PayMongo Maya' : 'PayMongo';
+  var paymentId = String(paidPayment.id || '');
+  var lock = LockService.getScriptLock();
+  var locked = false;
+  var recordedPayment = null;
+
+  try {
+    lock.waitLock(15000);
+    locked = true;
+
+    var onlineSheet = getOnlinePaymentsSheet_();
+    var onlineData = onlineSheet.getDataRange().getValues();
+    var onlineHeaders = (onlineData[0] || []).map(function (v) { return String(v || '').trim(); });
+    var c = {
+      orderId: onlineHeaders.indexOf('OrderID'),
+      sessionId: onlineHeaders.indexOf('Session ID'),
+      reference: onlineHeaders.indexOf('Reference Number'),
+      amount: onlineHeaders.indexOf('Amount Cents'),
+      status: onlineHeaders.indexOf('Status'),
+      method: onlineHeaders.indexOf('Payment Method'),
+      paymentId: onlineHeaders.indexOf('Payment ID'),
+      eventId: onlineHeaders.indexOf('Event ID'),
+      paidAt: onlineHeaders.indexOf('Paid At')
+    };
+    var onlineRow = -1;
+    for (var j = 1; j < onlineData.length; j++) {
+      if (String(onlineData[j][c.eventId] || '') === eventId) {
+        return jsonOut_({ status: 'ok', duplicate: true });
+      }
+      if (String(onlineData[j][c.sessionId] || '') === sessionId ||
+          (referenceNumber && String(onlineData[j][c.reference] || '') === referenceNumber)) {
+        onlineRow = j + 1;
+      }
+    }
+    if (onlineRow < 0) {
+      Logger.log('PayMongo paid event has no matching local checkout session: ' + sessionId);
+      return errorOut_('The checkout session was not found in the Jueh Tailoring payment records.');
+    }
+    if (String(onlineSheet.getRange(onlineRow, c.status + 1).getValue() || '').toUpperCase() === 'PAID') {
+      return jsonOut_({ status: 'ok', duplicate: true });
+    }
+
+    var orderId = String(onlineSheet.getRange(onlineRow, c.orderId + 1).getValue() || '');
+    var expectedAmountCents = Number(onlineSheet.getRange(onlineRow, c.amount + 1).getValue());
+    if (amountCents !== expectedAmountCents) {
+      onlineSheet.getRange(onlineRow, c.status + 1).setValue('REVIEW');
+      onlineSheet.getRange(onlineRow, c.paymentId + 1).setValue(paymentId);
+      onlineSheet.getRange(onlineRow, c.eventId + 1).setValue(eventId);
+      Logger.log('PayMongo amount mismatch requires manual review for order ' + orderId + '.');
+      return jsonOut_({ status: 'ok', needsReview: true });
+    }
+
+    var orderSheet = getOrdersSheet_();
+    var orderData = orderSheet.getDataRange().getValues();
+    var orderHeaders = (orderData[0] || []).map(function (v) { return String(v || '').trim(); });
+    var orderColumns = {
+      orderId: orderHeaders.indexOf('OrderID'),
+      name: orderHeaders.indexOf('Name'),
+      contact: orderHeaders.indexOf('Contact'),
+      total: orderHeaders.indexOf('Agreed Total') + 1,
+      method: orderHeaders.indexOf('Payment Method') + 1,
+      paid: orderHeaders.indexOf('Amount Paid') + 1,
+      status: orderHeaders.indexOf('Payment Status') + 1,
+      verified: orderHeaders.indexOf('Payment Verified') + 1,
+      verifiedAt: orderHeaders.indexOf('Payment Verified At') + 1,
+      verifiedBy: orderHeaders.indexOf('Payment Verified By') + 1,
+      deadline: orderHeaders.indexOf('Confirmed Deadline')
+    };
+    var orderRow = -1;
+    for (var k = 1; k < orderData.length; k++) {
+      if (String(orderData[k][orderColumns.orderId]) === orderId) {
+        orderRow = k + 1;
+        break;
+      }
+    }
+    if (orderRow < 0) {
+      onlineSheet.getRange(onlineRow, c.status + 1).setValue('REVIEW');
+      onlineSheet.getRange(onlineRow, c.eventId + 1).setValue(eventId);
+      return jsonOut_({ status: 'ok', needsReview: true });
+    }
+
+    var currentTotalCents = Math.round((Number(orderData[orderRow - 1][orderColumns.total - 1]) || 0) * 100);
+    var paidBeforeCents = Math.round((Number(orderData[orderRow - 1][orderColumns.paid - 1]) || 0) * 100);
+    var balanceCents = Math.max(0, currentTotalCents - paidBeforeCents);
+    if (balanceCents < amountCents) {
+      onlineSheet.getRange(onlineRow, c.status + 1).setValue('REVIEW');
+      onlineSheet.getRange(onlineRow, c.paymentId + 1).setValue(paymentId);
+      onlineSheet.getRange(onlineRow, c.eventId + 1).setValue(eventId);
+      Logger.log('PayMongo payment exceeds current balance and requires review for order ' + orderId + '.');
+      return jsonOut_({ status: 'ok', needsReview: true });
+    }
+
+    var historySheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(PAYMENT_SHEET);
+    if (!historySheet) {
+      historySheet = SpreadsheetApp.getActiveSpreadsheet().insertSheet(PAYMENT_SHEET);
+      historySheet.appendRow(PAYMENT_HEADERS);
+      historySheet.setFrozenRows(1);
+    }
+    var historyReference = 'PayMongo session ' + sessionId + (paymentId ? ' / payment ' + paymentId : '');
+    historySheet.appendRow([
+      new Date(), orderId, amountCents / 100, paymentMethod,
+      safeText_(historyReference, 120), 'PayMongo webhook'
+    ]);
+    var historyRow = historySheet.getLastRow();
+
+    var paidAfterCents = paidBeforeCents + amountCents;
+    var paidAfter = paidAfterCents / 100;
+    var currentTotal = currentTotalCents / 100;
+    var balanceAfter = Math.max(0, currentTotalCents - paidAfterCents) / 100;
+    var paymentStatus = balanceAfter <= 0 ? 'Paid' : 'Partially paid';
+    orderSheet.getRange(orderRow, orderColumns.method).setValue(paymentMethod);
+    orderSheet.getRange(orderRow, orderColumns.paid).setValue(paidAfter);
+    orderSheet.getRange(orderRow, orderColumns.status).setValue(paymentStatus);
+    orderSheet.getRange(orderRow, orderColumns.verified).setValue(true);
+    orderSheet.getRange(orderRow, orderColumns.verifiedAt).setValue(new Date());
+    orderSheet.getRange(orderRow, orderColumns.verifiedBy).setValue('PayMongo webhook');
+
+    onlineSheet.getRange(onlineRow, c.status + 1).setValue('PAID');
+    onlineSheet.getRange(onlineRow, c.method + 1).setValue(paymentMethod);
+    onlineSheet.getRange(onlineRow, c.paymentId + 1).setValue(paymentId);
+    onlineSheet.getRange(onlineRow, c.eventId + 1).setValue(eventId);
+    onlineSheet.getRange(onlineRow, c.paidAt + 1).setValue(new Date());
+    SpreadsheetApp.flush();
+
+    recordedPayment = {
+      orderId: orderId,
+      name: orderColumns.name >= 0 ? String(orderData[orderRow - 1][orderColumns.name] || 'Customer') : 'Customer',
+      contact: orderColumns.contact >= 0 ? String(orderData[orderRow - 1][orderColumns.contact] || '') : '',
+      total: currentTotal,
+      amount: amountCents / 100,
+      paid: paidAfter,
+      balance: balanceAfter,
+      paymentStatus: paymentStatus,
+      transactionRow: historyRow,
+      confirmedDeadline: orderColumns.deadline >= 0 ? String(orderData[orderRow - 1][orderColumns.deadline] || '') : ''
+    };
+  } catch (err) {
+    Logger.log('PayMongo webhook processing error: ' + (err && err.message ? err.message : err));
+    return errorOut_('The payment could not be reconciled with the order.');
+  } finally {
+    if (locked) {
+      try { lock.releaseLock(); } catch (ignoreLock) {}
+    }
+  }
+
+  if (recordedPayment) {
+    try {
+      queuePaymentRecordedEmail_(recordedPayment);
+    } catch (emailError) {
+      Logger.log('PayMongo payment email enqueue warning for ' + recordedPayment.orderId + ': ' + emailError.message);
+    }
+  }
+  return jsonOut_({ status: 'ok', recorded: true });
 }
 
 function getDesignFolder_() {
@@ -922,6 +1333,16 @@ function handleRequest_(p, method) {
 
   // Anonymous visitor counting is public; dashboard analytics remains protected.
   if (action === 'recordWebsiteVisit') return recordWebsiteVisit_(p);
+
+  // These payment actions are server-to-server only; the Worker adds the shared secret.
+  if (action === 'createOnlineCheckout') {
+    if (!isTrustedPortalWorker_(p)) return errorOut_('Trusted payment service access is required.');
+    return createPayMongoCheckout_(p);
+  }
+  if (action === 'processPayMongoWebhook') {
+    if (!isTrustedPortalWorker_(p)) return errorOut_('Trusted payment service access is required.');
+    return processPayMongoWebhook_(p);
+  }
 
   // Every management operation must be forwarded by the authenticated Worker.
   // Public customer actions (newOrder, lookupOrder, chat, recovery, uploads and
