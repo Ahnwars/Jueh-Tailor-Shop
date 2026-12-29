@@ -107,7 +107,15 @@ OrderBoard.prototype.applyFilters = function () {
   this.render();
 };
 
+OrderBoard.prototype.releaseThumbUrls = function () {
+  this.listEl.querySelectorAll('.design-preview img[data-object-url]').forEach(function (image) {
+    const objectUrl = image.dataset.objectUrl;
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+  });
+};
+
 OrderBoard.prototype.render = function () {
+  this.releaseThumbUrls();
   const total = this.filteredOrders.length;
   const pageCount = Math.max(1, Math.ceil(total / ORDERS_PER_PAGE));
   this.currentPage = Math.min(this.currentPage, pageCount);
@@ -153,7 +161,10 @@ OrderBoard.prototype.renderCard = function (order, index) {
   const hasDesignFile = String(order['Design File'] || '').trim() !== '';
   const fileHtml = hasDesignFile
     ? '<div class="order-file">' +
-        '<button type="button" class="design-preview" data-act="view-design" data-order-id="' + escapeHtml(orderId) + '" aria-label="View design">Loading preview…</button>' +
+        '<div class="order-preview-group">' +
+          '<span class="order-file-label">Customer design</span>' +
+          '<button type="button" class="design-preview" data-act="view-design" data-order-id="' + escapeHtml(orderId) + '" aria-label="View customer design">Loading preview…</button>' +
+        '</div>' +
         '<button type="button" class="file-link" data-act="view-design">View full design</button>' +
       '</div>'
     : '<div class="order-file order-file-missing"><span class="design-file-empty">No design file was attached to this order.</span></div>';
@@ -935,7 +946,18 @@ OrderBoard.prototype.fetchDesign = function (orderId, thumb) {
             message: (res && res.message) || 'The design service did not return a file.'
           };
         }
-        return res;
+
+        const mimeType = String(res.mimeType || '').trim().toLowerCase();
+        const data = typeof res.data === 'string' ? res.data.replace(/\s+/g, '') : '';
+        const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+        if (allowedTypes.indexOf(mimeType) === -1 || (!data && !(thumb && mimeType === 'application/pdf'))) {
+          delete self.designCache[key];
+          return {
+            status: 'error',
+            message: 'The design service returned an incomplete or unsupported preview.'
+          };
+        }
+        return Object.assign({}, res, { mimeType: mimeType, data: data });
       })
       .catch(function (error) {
         delete self.designCache[key];
@@ -952,31 +974,70 @@ OrderBoard.prototype.loadThumbs = function () {
   const self = this;
   const queue = Array.prototype.slice.call(this.listEl.querySelectorAll('.design-preview'));
 
+  function showUnavailable(el, message) {
+    if (!el || !el.isConnected) return;
+    const image = el.querySelector('img[data-object-url]');
+    if (image && image.dataset.objectUrl) URL.revokeObjectURL(image.dataset.objectUrl);
+    el.textContent = 'Preview unavailable';
+    el.title = message || 'The design preview could not be loaded.';
+    el.classList.add('design-preview-error');
+  }
+
   function next() {
     const el = queue.shift();
     if (!el) return;
-    self.fetchDesign(el.dataset.orderId, true).then(function (res) {
+    const card = el.closest('.order');
+    const orderId = el.dataset.orderId || (card && card.dataset.orderId) || '';
+    if (!orderId) {
+      showUnavailable(el, 'This order is missing its order ID.');
+      next();
+      return;
+    }
+
+    self.fetchDesign(orderId, true).then(function (res) {
       if (!el.isConnected) return;
-      if (res && res.status === 'ok' && res.mimeType.indexOf('image/') === 0) {
-        const img = new Image();
-        img.alt = 'Customer design preview';
-        img.src = 'data:' + res.mimeType + ';base64,' + res.data;
-        el.textContent = '';
-        el.appendChild(img);
-        el.title = 'View the attached design';
-        el.classList.remove('design-preview-error');
-      } else if (res && res.status === 'ok') {
-        el.textContent = res.mimeType === 'application/pdf' ? 'Open PDF' : 'Open file';
-        el.title = 'Open the attached design file';
-      } else {
-        el.textContent = 'Preview unavailable';
-        el.title = (res && res.message) || 'The design preview could not be loaded.';
-        el.classList.add('design-preview-error');
+      if (!res || res.status !== 'ok') {
+        showUnavailable(el, (res && res.message) || 'The design preview could not be loaded.');
+        return;
       }
+
+      if (res.mimeType.indexOf('image/') === 0) {
+        try {
+          const objectUrl = base64ToBlobUrl(res.data, res.mimeType);
+          const img = new Image();
+          img.alt = 'Customer-submitted design';
+          img.dataset.objectUrl = objectUrl;
+          img.onerror = function () {
+            URL.revokeObjectURL(objectUrl);
+            showUnavailable(el, 'The file was retrieved, but the browser could not display this image.');
+          };
+          img.onload = function () {
+            if (!el.isConnected) URL.revokeObjectURL(objectUrl);
+            else {
+              el.title = 'View the customer-submitted design';
+              el.classList.remove('design-preview-error');
+            }
+          };
+          el.textContent = '';
+          el.appendChild(img);
+          img.src = objectUrl;
+        } catch (error) {
+          showUnavailable(el, error && error.message ? error.message : 'The image data could not be displayed.');
+        }
+      } else if (res.mimeType === 'application/pdf') {
+        el.textContent = 'Open PDF';
+        el.title = 'Open the customer-submitted PDF design';
+        el.classList.remove('design-preview-error');
+      } else {
+        showUnavailable(el, 'This design file type cannot be previewed.');
+      }
+    }).catch(function (error) {
+      showUnavailable(el, error && error.message ? error.message : 'The design preview could not be loaded.');
     }).then(next, next);
   }
+
   next();
-  next(); // two at a time
+  next(); // Load at most two previews at a time.
 };
 
 function base64ToBlobUrl(base64, mimeType) {
@@ -1016,22 +1077,28 @@ OrderBoard.prototype.openDesign = function (orderId) {
       body.textContent = (res && res.message) || 'Could not load the design file. Please try again.';
       return;
     }
-    const url = base64ToBlobUrl(res.data, res.mimeType);
-    body.textContent = '';
-    if (res.mimeType.indexOf('image/') === 0) {
-      const img = new Image();
-      img.alt = 'Customer design';
-      img.src = url;
-      body.appendChild(img);
+    try {
+      const url = base64ToBlobUrl(res.data, res.mimeType);
+      body.textContent = '';
+      if (res.mimeType.indexOf('image/') === 0) {
+        const img = new Image();
+        img.alt = 'Customer-submitted design';
+        img.src = url;
+        body.appendChild(img);
+      }
+      const link = document.createElement('a');
+      link.className = 'btn btn-outline';
+      link.href = url;
+      link.textContent = res.mimeType.indexOf('image/') === 0 ? 'Download image' : 'Open PDF';
+      if (res.mimeType.indexOf('image/') === 0) link.download = res.name || 'design';
+      else link.target = '_blank';
+      link.rel = 'noopener';
+      body.appendChild(link);
+    } catch (error) {
+      body.textContent = error && error.message ? error.message : 'The design file could not be opened.';
     }
-    const link = document.createElement('a');
-    link.className = 'btn btn-outline';
-    link.href = url;
-    link.textContent = res.mimeType.indexOf('image/') === 0 ? 'Download image' : 'Open PDF';
-    if (res.mimeType.indexOf('image/') === 0) link.download = res.name || 'design';
-    else link.target = '_blank';
-    link.rel = 'noopener';
-    body.appendChild(link);
+  }).catch(function (error) {
+    body.textContent = error && error.message ? error.message : 'Could not load the design file. Please try again.';
   });
 };
 
