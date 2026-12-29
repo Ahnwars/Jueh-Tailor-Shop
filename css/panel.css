@@ -515,6 +515,18 @@ main {
 }
 .design-preview:hover { border-color: var(--focus); }
 .design-preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.design-preview-error {
+  border-color: var(--err);
+  color: var(--err);
+  font-size: .68rem;
+  text-align: center;
+  padding: 8px;
+}
+.order-file-missing { padding: 9px 0; }
+.design-file-empty {
+  color: var(--muted);
+  font-size: .78rem;
+}
 .file-link {
   background: none;
   border: 0;
