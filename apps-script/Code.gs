@@ -1466,13 +1466,13 @@ function handleRequest_(p, method) {
     } catch (emailErr) {
       Logger.log('Order email enqueue warning for ' + orderId + ': ' + emailErr.message);
     }
-    var smsNotification = { sent: false, reason: 'not_a_phone_contact' };
+    var smsNotification = { queued: false, reason: 'not_a_phone_contact' };
     if (!isEmailContact_(storedContact)) {
       try {
-        smsNotification = sendOrderReceivedSms_(storedContact, orderId);
+        smsNotification = queueOrderReceivedSms_(storedContact, orderId);
       } catch (smsErr) {
-        Logger.log('Order SMS notification warning for ' + orderId + ': ' + smsErr.message);
-        smsNotification = { sent: false, reason: 'request_failed' };
+        Logger.log('Order SMS enqueue warning for ' + orderId + ': ' + smsErr.message);
+        smsNotification = { queued: false, reason: 'queue_error' };
       }
     }
     return jsonOut_({
