@@ -856,6 +856,51 @@ function getDesignImage_(p) {
   }
 }
 
+/**
+ * Returns a customer's own attached design after matching the Order ID and
+ * original contact. The Drive file remains private and is read server-side.
+ */
+function getCustomerDesign_(p) {
+  var orderId = String(p.orderId || '').trim();
+  var contact = normalizeContact_(p.contact);
+  if (!orderId || orderId.length > 80 || !contact || contact.length > 150 || !validContact_(p.contact)) {
+    return errorOut_('Enter the Order ID and the contact used for this order.');
+  }
+  if (!publicRequestCooldown_('customer_design', orderId + '|' + contact, 3)) {
+    return errorOut_('Please wait a few seconds before checking this design again.');
+  }
+
+  var sheet = getOrdersSheet_();
+  var values = sheet.getDataRange().getValues();
+  if (!values || values.length < 2) return errorOut_('No matching order was found.');
+
+  var headers = values[0].map(function (value) { return String(value || '').trim(); });
+  var orderIdColumn = headers.indexOf('OrderID');
+  if (orderIdColumn < 0) orderIdColumn = headers.indexOf('Order ID');
+  var contactColumn = headers.indexOf('Contact');
+  var designColumn = headers.indexOf('Design File');
+  if (orderIdColumn < 0 || contactColumn < 0 || designColumn < 0) {
+    return errorOut_('The order record is missing required fields.');
+  }
+
+  for (var i = 1; i < values.length; i++) {
+    if (String(values[i][orderIdColumn] || '').trim() !== orderId) continue;
+    if (normalizeContact_(values[i][contactColumn]) !== contact) {
+      return errorOut_('No matching order was found. Check your Order ID and contact info.');
+    }
+
+    if (!String(values[i][designColumn] || '').trim()) {
+      return jsonOut_({ status: 'ok', hasFile: false });
+    }
+
+    var result = getDesignImage_({ orderId: orderId, thumb: true });
+    if (result && result.status === 'ok') result.hasFile = true;
+    return result;
+  }
+
+  return errorOut_('No matching order was found. Check your Order ID and contact info.');
+}
+
 function handleRequest_(p, method) {
   var action = String(p.action || '').trim();
   method = String(method || 'GET').toUpperCase();
@@ -878,6 +923,7 @@ function handleRequest_(p, method) {
 
   if (action === 'getWebsiteAnalytics') return getWebsiteAnalytics_();
   if (action === 'getDesignImage') return getDesignImage_(p);
+  if (action === 'getCustomerDesign') return getCustomerDesign_(p);
 
   if (action === 'newOrder') {
     if (!siteIsOpen_()) return errorOut_('Orders are currently paused. Please check back later.');
