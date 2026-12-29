@@ -93,7 +93,13 @@
           </div>
           <h3>Payment summary</h3>
           <p id="payment-summary-text">Payment details will appear here after the shop confirms the quotation.</p>
-          <p class="payment-instructions">Accepted methods: GCash and cash. Contact the shop for payment instructions. Do not send money to an account that has not been confirmed by Jueh Tailoring.</p>
+          <p class="payment-instructions">Pay online with GCash or Maya through secure hosted checkout when enabled. Cash payments remain available at the shop.</p>
+          <div class="online-payment-actions hidden" id="online-payment-actions">
+            <button type="button" class="btn btn-primary btn-block" id="pay-online-btn">Pay remaining balance with GCash or Maya</button>
+            <p class="online-payment-caption">You will be redirected to PayMongo to complete payment. Your order is updated only after the payment provider confirms it.</p>
+            <p class="online-payment-feedback" id="online-payment-feedback" role="status" aria-live="polite"></p>
+          </div>
+          <div class="payment-return-status hidden" id="payment-return-status" role="status" aria-live="polite"></div>
         </section>
         <div class="note-box hidden" id="note-box">
           <span class="label">Note from Jueh Tailoring</span>
