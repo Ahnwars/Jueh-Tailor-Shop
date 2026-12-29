@@ -434,11 +434,6 @@ async function verifyPayMongoWebhookSignature(rawBody, signatureHeader, secret, 
 }
 
 async function receivePayMongoWebhook(request, env) {
-  const secret = String(env.PAYMONGO_WEBHOOK_SECRET || "");
-  if (secret.length < 20) {
-    return jsonResponse({ status: "error", message: "Webhook verification is not configured." }, 503);
-  }
-
   let rawBody;
   try {
     rawBody = await request.text();
@@ -457,7 +452,18 @@ async function receivePayMongoWebhook(request, env) {
   const attributes = root.attributes || {};
   const eventMode = root.livemode != null ? root.livemode :
     (attributes.livemode != null ? attributes.livemode : event.livemode);
+  if (eventMode !== true && eventMode !== false &&
+      String(eventMode).toLowerCase() !== "true" &&
+      String(eventMode).toLowerCase() !== "false") {
+    return jsonResponse({ status: "error", message: "Webhook payment mode is missing." }, 400);
+  }
   const isLive = eventMode === true || String(eventMode).toLowerCase() === "true";
+  const secret = String(isLive
+    ? env.PAYMONGO_LIVE_WEBHOOK_SECRET
+    : env.PAYMONGO_TEST_WEBHOOK_SECRET || "");
+  if (secret.length < 20) {
+    return jsonResponse({ status: "error", message: "Webhook verification is not configured for this mode." }, 503);
+  }
   const signature = request.headers.get("Paymongo-Signature") || "";
   let verified = false;
   try {
