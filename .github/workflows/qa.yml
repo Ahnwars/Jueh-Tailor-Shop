@@ -2,7 +2,7 @@ name: Release QA
 
 on:
   push:
-    branches: [main, b]
+    branches: [main, b, augustus-octavian]
   pull_request:
     branches: [main]
 
