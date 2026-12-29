@@ -15,6 +15,10 @@ const REQUEST_TIMEOUT_MS = 30000;
 const MANAGEMENT_PORTAL_ORIGIN =
   'https://jueh-tailoring-portal.crissahnwarl.workers.dev';
 
+// Public payment API. All PayMongo secrets remain in Cloudflare Worker secrets.
+const JT_PAYMENT_API_BASE = 'https://jueh-tailoring-portal.crissahnwarl.workers.dev';
+window.JT_PAYMENT_API_BASE = JT_PAYMENT_API_BASE;
+
 function isManagementPortal() {
   return window.location.origin === MANAGEMENT_PORTAL_ORIGIN;
 }
