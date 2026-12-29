@@ -1676,29 +1676,12 @@ function handleRequest_(p, method) {
     var total = Number(p.total);
     var amount = Number(p.amount);
     var method = String(p.method || '').trim();
-    var gatewayPaymentId = String(p.gatewayPaymentId || '').trim();
-    var gatewaySessionId = String(p.gatewaySessionId || '').trim();
-    var gatewaySource = String(p.gatewaySource || '').trim();
     var reference = safeText_(p.reference, 120);
     if (!targetId || targetId.length > 80) return errorOut_('Invalid order ID.');
-    if (!isFinite(total) || total < 0 || total > 10000000) return errorOut_('Enter a valid agreed total amount.');
+    if (!isFinite(total) || total <= 0 || total > 10000000) return errorOut_('Enter a valid agreed total amount.');
     if (!isFinite(amount) || amount < 0 || amount > 10000000) return errorOut_('Enter a valid payment amount.');
-    if (gatewayPaymentId) {
-      if (!constantTimeEquals_(p.paymentWebhookToken, getSecret_('PAYMENT_WEBHOOK_TOKEN'))) {
-        return errorOut_('Online payment records can only be created by the verified payment webhook.');
-      }
-      if (!/^[A-Za-z0-9_-]{5,160}$/.test(gatewayPaymentId) ||
-          !/^[A-Za-z0-9_-]{1,160}$/.test(gatewaySessionId) ||
-          gatewaySource !== 'paymongo' || amount <= 0) {
-        return errorOut_('Invalid verified payment details.');
-      }
-      method = 'Online (PayMongo)';
-      reference = safeText_('PayMongo:' + gatewayPaymentId + ':' + gatewaySource + ':' + gatewaySessionId, 120);
-    } else {
-      if (total <= 0) return errorOut_('Enter a valid agreed total amount.');
-      if (amount > 0 && ['GCash', 'Cash'].indexOf(method) === -1) return errorOut_('Choose GCash or Cash for a received payment.');
-      if (amount === 0 && !method) method = '';
-    }
+    if (amount > 0 && ['GCash', 'Cash'].indexOf(method) === -1) return errorOut_('Choose GCash or Cash for a received payment.');
+    if (amount === 0 && !method) method = '';
 
     var paymentLock = LockService.getScriptLock();
     var paymentLocked = false;
@@ -1731,34 +1714,6 @@ function handleRequest_(p, method) {
       var currentTotalCents = Math.round((total || previousTotal) * 100);
       var paidBeforeCents = Math.round(paidBefore * 100);
       var amountCents = Math.round(amount * 100);
-
-      var paymentSheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(PAYMENT_SHEET);
-      if (!paymentSheet) {
-        paymentSheet = SpreadsheetApp.getActiveSpreadsheet().insertSheet(PAYMENT_SHEET);
-        paymentSheet.appendRow(PAYMENT_HEADERS);
-        paymentSheet.setFrozenRows(1);
-      }
-      if (gatewayPaymentId && paymentSheet.getLastRow() > 1) {
-        var paymentHistoryData = paymentSheet.getDataRange().getValues();
-        var paymentHistoryHeaders = (paymentHistoryData[0] || []).map(function (header) { return String(header || '').trim(); });
-        var paymentReferenceCol = paymentHistoryHeaders.indexOf('Reference');
-        if (paymentReferenceCol < 0) return errorOut_('The payment history is missing its Reference column.');
-        var gatewayReferencePrefix = 'PayMongo:' + gatewayPaymentId + ':';
-        for (var duplicateIndex = 1; duplicateIndex < paymentHistoryData.length; duplicateIndex++) {
-          if (String(paymentHistoryData[duplicateIndex][paymentReferenceCol] || '').indexOf(gatewayReferencePrefix) === 0) {
-            return jsonOut_({
-              status: 'ok',
-              duplicate: true,
-              total: currentTotalCents / 100,
-              paid: paidBeforeCents / 100,
-              balance: Math.max(0, currentTotalCents - paidBeforeCents) / 100,
-              paymentStatus: paidBeforeCents >= currentTotalCents ? 'Paid' : paidBeforeCents > 0 ? 'Partially paid' : 'Unpaid'
-            });
-          }
-        }
-      }
-
-      if (currentTotalCents <= 0) return errorOut_('The shop must confirm the order quotation before payment can be recorded.');
       if (currentTotalCents < paidBeforeCents) {
         return errorOut_('The agreed total cannot be lower than the amount already paid (' +
           (paidBeforeCents / 100).toFixed(2) + ').');
@@ -1771,9 +1726,15 @@ function handleRequest_(p, method) {
       }
 
       var currentTotal = currentTotalCents / 100;
+      var paymentSheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(PAYMENT_SHEET);
+      if (!paymentSheet) {
+        paymentSheet = SpreadsheetApp.getActiveSpreadsheet().insertSheet(PAYMENT_SHEET);
+        paymentSheet.appendRow(PAYMENT_HEADERS);
+        paymentSheet.setFrozenRows(1);
+      }
       var paymentHistoryRow = 0;
       if (amount > 0) {
-        paymentSheet.appendRow([new Date(), targetId, amountCents / 100, method, reference, gatewayPaymentId ? 'PayMongo webhook' : (isAdmin_(p.passcode) ? 'Admin' : 'Owner')]);
+        paymentSheet.appendRow([new Date(), targetId, amountCents / 100, method, reference, isAdmin_(p.passcode) ? 'Admin' : 'Owner']);
         paymentHistoryRow = paymentSheet.getLastRow();
       }
 
