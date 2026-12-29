@@ -783,7 +783,7 @@ function getDesignImage_(p) {
 
   // Design File is written by this application from DriveApp.getUrl().
   // Accept only Google Drive file URLs and extract the file ID.
-  if (!/^https:\/\/drive\\.google\\.com\//i.test(driveUrl)) {
+  if (!/^https:\/\/drive\.google\\.com\//i.test(driveUrl)) {
     return errorOut_('The saved design-file reference is invalid.');
   }
   var idMatch = driveUrl.match(/\/file\/d\/([A-Za-z0-9_-]{25,})/) ||
