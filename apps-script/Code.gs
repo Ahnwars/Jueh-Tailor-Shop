@@ -268,9 +268,10 @@ function createPayMongoCheckout_(p) {
     var idCol = headers.indexOf('OrderID');
     var contactCol = headers.indexOf('Contact');
     var itemCol = headers.indexOf('Item Type');
+    var statusCol = headers.indexOf('Status');
     var totalCol = headers.indexOf('Agreed Total');
     var paidCol = headers.indexOf('Amount Paid');
-    if (idCol < 0 || contactCol < 0 || totalCol < 0 || paidCol < 0) {
+    if (idCol < 0 || contactCol < 0 || statusCol < 0 || totalCol < 0 || paidCol < 0) {
       return errorOut_('The order payment details are temporarily unavailable.');
     }
 
@@ -285,6 +286,9 @@ function createPayMongoCheckout_(p) {
       }
     }
     if (matchedRow < 0) return errorOut_('No matching order was found. Check your Order ID and contact details.');
+    if (String(orderData[matchedRow][statusCol] || '').trim() !== 'Ongoing') {
+      return errorOut_('Online payment is available only after the shop accepts the order and confirms its quotation.');
+    }
 
     var totalCents = Math.round((Number(orderData[matchedRow][totalCol]) || 0) * 100);
     var paidCents = Math.round((Number(orderData[matchedRow][paidCol]) || 0) * 100);
