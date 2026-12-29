@@ -41,6 +41,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
   var lastOrderId = '';
   var lastContact = '';
+  var currentPaymentOrder = null;
+  var onlinePaymentAvailable = false;
 
   var chatThread = document.getElementById('chat-thread');
   var chatInput  = document.getElementById('chat-input');
@@ -239,7 +241,79 @@ document.addEventListener('DOMContentLoaded', function () {
       });
   }
 
+  function loadOnlinePaymentAvailability() {
+    var apiBase = window.JT_PAYMENT_API_BASE || '';
+    if (!apiBase) return Promise.resolve(false);
+    return fetch(apiBase + '/api/payments/availability', {
+      method: 'GET',
+      mode: 'cors',
+      credentials: 'omit',
+      cache: 'no-store',
+      headers: { 'Accept': 'application/json' }
+    }).then(function (response) {
+      return response.json().catch(function () { return {}; });
+    }).then(function (data) {
+      onlinePaymentAvailable = !!(data && data.status === 'ok' && data.available === true &&
+        Array.isArray(data.methods) && data.methods.indexOf('GCash') !== -1 && data.methods.indexOf('Maya') !== -1);
+      if (currentPaymentOrder) updateCustomerPayment(currentPaymentOrder);
+      return onlinePaymentAvailable;
+    }).catch(function () {
+      onlinePaymentAvailable = false;
+      if (currentPaymentOrder) updateCustomerPayment(currentPaymentOrder);
+      return false;
+    });
+  }
+
+  function startOnlinePayment() {
+    if (!payOnlineBtn || payOnlineBtn.disabled || !lastOrderId || !lastContact || !onlinePaymentAvailable) return;
+    var apiBase = window.JT_PAYMENT_API_BASE || '';
+    if (!apiBase) return;
+    payOnlineBtn.disabled = true;
+    payOnlineBtn.textContent = 'Preparing secure checkout…';
+    if (onlinePaymentFeedback) onlinePaymentFeedback.textContent = '';
+
+    fetch(apiBase + '/api/payments/checkout', {
+      method: 'POST',
+      mode: 'cors',
+      credentials: 'omit',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({ orderId: lastOrderId, contact: lastContact })
+    }).then(function (response) {
+      return response.json().catch(function () { return {}; }).then(function (data) {
+        return { ok: response.ok, data: data };
+      });
+    }).then(function (result) {
+      var data = result.data || {};
+      var checkoutUrl = String(data.checkoutUrl || '');
+      var parsed;
+      try { parsed = new URL(checkoutUrl); } catch (ignore) { parsed = null; }
+      if (!result.ok || data.status !== 'ok' || !parsed ||
+          parsed.protocol !== 'https:' || parsed.hostname !== 'checkout.paymongo.com') {
+        throw new Error(data.message || 'Secure checkout could not be created. No payment was taken.');
+      }
+      try {
+        sessionStorage.setItem('jt_pending_payment_lookup', JSON.stringify({
+          orderId: lastOrderId,
+          contact: lastContact
+        }));
+      } catch (ignoreStorage) {}
+      window.location.assign(checkoutUrl);
+    }).catch(function (error) {
+      payOnlineBtn.disabled = false;
+      payOnlineBtn.textContent = 'Pay remaining balance with GCash or Maya';
+      if (onlinePaymentFeedback) {
+        onlinePaymentFeedback.textContent = (error && error.message) ||
+          'Could not connect to secure checkout. No payment was confirmed.';
+      }
+    });
+  }
+
+  if (payOnlineBtn) payOnlineBtn.addEventListener('click', startOnlinePayment);
+  loadOnlinePaymentAvailability();
+
   function updateCustomerPayment(order) {
+    currentPaymentOrder = order;
     var stateBox = document.getElementById('payment-state');
     var stateTitle = document.getElementById('payment-state-title');
     var stateDetail = document.getElementById('payment-state-detail');
@@ -303,14 +377,23 @@ document.addEventListener('DOMContentLoaded', function () {
         : 'The shop has not entered a confirmed quotation yet. No payment is due through this website.';
     }
     if (onlinePaymentActions) {
-      if (totalCents > 0 && balanceCents > 0) onlinePaymentActions.classList.remove('hidden');
-      else onlinePaymentActions.classList.add('hidden');
+      var eligibleForOnlinePayment = onlinePaymentAvailable &&
+        String(order['Status'] || '') === 'Ongoing' &&
+        totalCents > 0 && balanceCents > 0;
+      if (eligibleForOnlinePayment) {
+        onlinePaymentActions.classList.remove('hidden');
+        if (onlinePaymentFeedback && !onlinePaymentFeedback.textContent) {
+          onlinePaymentFeedback.textContent = '';
+        }
+      } else {
+        onlinePaymentActions.classList.add('hidden');
+      }
     }
-    if (paymentReturnStatus && paymentReturnKind === 'success') {
+    if (paymentReturnStatus && paymentReturnKind === 'returned') {
       paymentReturnStatus.classList.remove('hidden');
       paymentReturnStatus.textContent = balanceCents === 0
-        ? 'Payment confirmed. The updated balance is now shown above.'
-        : 'You returned from checkout. We are waiting for PayMongo to confirm the payment. Refresh in a moment if the balance has not changed. Do not pay again until you check the order status.';
+        ? 'The order balance now shows zero. Check the payment summary and wait for the shop’s verification notice.'
+        : 'You returned from checkout. Payment is not confirmed by this return page. The order will update only after PayMongo sends a verified payment notification. Check the balance before attempting another payment.';
     }
   }
 
@@ -541,26 +624,34 @@ document.addEventListener('DOMContentLoaded', function () {
   /* ── auto-fill from URL params (redirect after order) ── */
 
   var pendingLookup = null;
+  var pendingPaymentLookup = null;
   try {
     var storedLookup = sessionStorage.getItem('jt_pending_lookup');
     if (storedLookup) {
       pendingLookup = JSON.parse(storedLookup);
       sessionStorage.removeItem('jt_pending_lookup');
     }
+    var storedPaymentLookup = sessionStorage.getItem('jt_pending_payment_lookup');
+    if (storedPaymentLookup) {
+      pendingPaymentLookup = JSON.parse(storedPaymentLookup);
+      sessionStorage.removeItem('jt_pending_payment_lookup');
+    }
   } catch (ignore) {}
 
   // Support older links, then immediately remove contact details from the URL.
   var params = new URLSearchParams(window.location.search);
   paymentReturnKind = params.get('payment') || '';
-  if (paymentReturnStatus && paymentReturnKind === 'success') {
+  if (paymentReturnStatus && paymentReturnKind === 'returned') {
     paymentReturnStatus.classList.remove('hidden');
-    paymentReturnStatus.textContent = 'Checkout completed. Checking the payment status with Jueh Tailoring…';
+    paymentReturnStatus.textContent = 'Returned from secure checkout. Checking the order with Jueh Tailoring… A redirect alone does not confirm payment.';
   } else if (paymentReturnStatus && paymentReturnKind === 'cancelled') {
     paymentReturnStatus.classList.remove('hidden');
-    paymentReturnStatus.textContent = 'Checkout was cancelled. No online payment has been recorded by this order system.';
+    paymentReturnStatus.textContent = 'Checkout was cancelled. No payment is confirmed by this cancellation.';
   }
-  var prefilledId = (pendingLookup && pendingLookup.orderId) || params.get('orderId');
-  var prefilledContact = (pendingLookup && pendingLookup.contact) || params.get('contact');
+  var prefilledId = (pendingPaymentLookup && pendingPaymentLookup.orderId) ||
+    (pendingLookup && pendingLookup.orderId) || params.get('orderId');
+  var prefilledContact = (pendingPaymentLookup && pendingPaymentLookup.contact) ||
+    (pendingLookup && pendingLookup.contact) || params.get('contact');
   if (window.location.search) {
     window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
   }
