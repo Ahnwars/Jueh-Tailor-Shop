@@ -1371,6 +1371,15 @@ function handleRequest_(p, method) {
   if (action === 'recordWebsiteVisit') return recordWebsiteVisit_(p);
 
   // These payment actions are server-to-server only; the Worker adds the shared secret.
+  if (action === 'getPayMongoTestConfig') {
+    if (!isTrustedPortalWorker_(p)) return errorOut_('Trusted payment service access is required.');
+    var testKey = getSecret_('PAYMONGO_SECRET_KEY');
+    var liveEnabled = getSecret_('PAYMONGO_LIVE_ENABLED').toUpperCase() === 'TRUE';
+    return jsonOut_({
+      status: 'ok',
+      testModeReady: /^sk_test_[A-Za-z0-9_]+$/.test(testKey) && !liveEnabled
+    });
+  }
   if (action === 'createOnlineCheckout') {
     if (!isTrustedPortalWorker_(p)) return errorOut_('Trusted payment service access is required.');
     return createPayMongoCheckout_(p);
