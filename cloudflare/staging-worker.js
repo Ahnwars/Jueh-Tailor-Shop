@@ -267,8 +267,11 @@ async function serveAsset(path, env) {
   if (path === "/js/staging-config.js") {
     let publicUrl = "";
     try { publicUrl = stagingAppsScriptUrl(env); } catch (error) {}
+    const backendReady = Boolean(publicUrl && String(env.PORTAL_WORKER_SECRET || "").length >= 24);
+    const webhookReady = String(env.PAYMONGO_TEST_WEBHOOK_SECRET || "").length >= 20;
     const config = "window.JT_STAGING_APPS_SCRIPT_URL = " + JSON.stringify(publicUrl) + ";\n" +
-      "window.JT_PAYMENT_API_URL = new URL('/api/payments/create-checkout', window.location.origin).toString();\n";
+      "window.JT_PAYMENT_API_URL = new URL('/api/payments/create-checkout', window.location.origin).toString();\n" +
+      "window.JT_ONLINE_PAYMENTS_ENABLED = " + JSON.stringify(backendReady && webhookReady) + ";\n";
     return text(config, CONTENT_TYPES.js);
   }
 
