@@ -189,6 +189,38 @@ function isIsoDateString_(value) {
 }
 
 
+
+function expirePayMongoCheckoutSession_(sessionId, secretKey) {
+  if (!/^cs_[A-Za-z0-9_]+$/.test(String(sessionId || ''))) return false;
+  var authHeader = 'Basic ' + Utilities.base64Encode(secretKey + ':');
+  var expireUrl = 'https://api.paymongo.com/v1/checkout_sessions/' +
+    encodeURIComponent(sessionId) + '/expire';
+  try {
+    var response = UrlFetchApp.fetch(expireUrl, {
+      method: 'post',
+      headers: { Authorization: authHeader },
+      muteHttpExceptions: true
+    });
+    var code = response.getResponseCode();
+    if (code >= 200 && code < 300) return true;
+
+    // A 400 can mean the checkout already expired, is paid, or has a payment
+    // still processing. Only proceed when retrieval confirms "expired".
+    var retrieve = UrlFetchApp.fetch(
+      'https://api.paymongo.com/v1/checkout_sessions/' + encodeURIComponent(sessionId),
+      { method: 'get', headers: { Authorization: authHeader }, muteHttpExceptions: true }
+    );
+    if (retrieve.getResponseCode() < 200 || retrieve.getResponseCode() >= 300) return false;
+    var resource = JSON.parse(retrieve.getContentText());
+    var attributes = resource && resource.data && resource.data.attributes
+      ? resource.data.attributes : {};
+    return String(attributes.status || '').toLowerCase() === 'expired';
+  } catch (err) {
+    Logger.log('PayMongo checkout expiry could not be confirmed: ' + err.message);
+    return false;
+  }
+}
+
 function getOnlinePaymentsSheet_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ss.getSheetByName(ONLINE_PAYMENT_SHEET);
@@ -259,6 +291,7 @@ function createPayMongoCheckout_(p) {
     var balanceCents = Math.max(0, totalCents - paidCents);
     if (totalCents <= 0) return errorOut_('The shop has not confirmed a quotation for this order yet.');
     if (balanceCents < 100) return errorOut_('There is no outstanding balance to pay online.');
+    if (balanceCents > 10000000) return errorOut_('The online GCash or Maya payment limit is PHP 100,000 per transaction. Contact the shop to arrange another payment method.');
 
     var secretKey = getSecret_('PAYMONGO_SECRET_KEY');
     if (!/^sk_(test|live)_[A-Za-z0-9_]+$/.test(secretKey)) {
@@ -285,20 +318,29 @@ function createPayMongoCheckout_(p) {
     for (var j = 1; j < onlineData.length; j++) {
       if (String(onlineData[j][onlineColumns.orderId] || '') !== orderId ||
           String(onlineData[j][onlineColumns.status] || '').toUpperCase() !== 'PENDING') continue;
-      var expiryValue = onlineData[j][onlineColumns.expires];
-      var expiry = expiryValue instanceof Date ? expiryValue.getTime() : new Date(expiryValue).getTime();
-      if (isFinite(expiry) && expiry > now.getTime() &&
-          Number(onlineData[j][onlineColumns.amount]) === balanceCents &&
-          String(onlineData[j][onlineColumns.url] || '').indexOf('https://checkout.paymongo.com/') === 0) {
+
+      var existingAmount = Number(onlineData[j][onlineColumns.amount]);
+      var existingUrl = String(onlineData[j][onlineColumns.url] || '');
+      var existingSessionId = String(onlineData[j][onlineColumns.sessionId] || '');
+      if (existingAmount === balanceCents &&
+          existingUrl.indexOf('https://checkout.paymongo.com/') === 0 &&
+          /^cs_[A-Za-z0-9_]+$/.test(existingSessionId)) {
         return jsonOut_({
           status: 'ok',
-          checkoutUrl: String(onlineData[j][onlineColumns.url]),
-          sessionId: String(onlineData[j][onlineColumns.sessionId] || ''),
+          checkoutUrl: existingUrl,
+          sessionId: existingSessionId,
           amount: balanceCents / 100,
           reused: true
         });
       }
-      onlineSheet.getRange(j + 1, onlineColumns.status + 1).setValue('SUPERSEDED');
+
+      // PayMongo Checkout Sessions stay active until explicitly expired.
+      // Never create a second session for the order unless the old one is
+      // confirmed expired; it may already be paid or still processing.
+      if (!expirePayMongoCheckoutSession_(existingSessionId, secretKey)) {
+        return errorOut_('A previous online checkout is still active or being processed. Please refresh the order status or contact the shop before trying again.');
+      }
+      onlineSheet.getRange(j + 1, onlineColumns.status + 1).setValue('EXPIRED');
     }
 
     var itemName = itemCol >= 0 ? String(orderData[matchedRow][itemCol] || 'Custom order') : 'Custom order';
@@ -359,19 +401,9 @@ function createPayMongoCheckout_(p) {
       return errorOut_('The payment provider returned an invalid checkout link. Please contact the shop.');
     }
 
-    var expiresAt = new Date(now.getTime() + 23 * 60 * 60 * 1000);
-    if (sessionAttributes.expires_at) {
-      var providerExpiry = typeof sessionAttributes.expires_at === 'number'
-        ? new Date(sessionAttributes.expires_at * 1000)
-        : new Date(sessionAttributes.expires_at);
-      if (!isNaN(providerExpiry.getTime()) && providerExpiry.getTime() > now.getTime()) {
-        expiresAt = providerExpiry;
-      }
-    }
-
     onlineSheet.appendRow([
       now, orderId, sessionId, referenceNumber, balanceCents, 'PHP',
-      checkoutUrl, 'PENDING', expiresAt, '', '', '', ''
+      checkoutUrl, 'PENDING', '', '', '', '', ''
     ]);
     SpreadsheetApp.flush();
 
