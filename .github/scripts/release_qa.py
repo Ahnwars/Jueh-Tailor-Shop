@@ -66,8 +66,8 @@ for required in (common, orders, backend, email, lookup):
 
 if common.exists():
     text = common.read_text(encoding="utf-8")
-    if "const SHEETS_WEBAPP_URL" not in text or "https://script.google.com/macros/s/" not in text:
-        errors.append("js/common.js does not define a valid Apps Script Web App endpoint.")
+    if "const SHEETS_WEBAPP_URL" not in text or not ("https://script.google.com/macros/s/" in text or "window.JT_STAGING_APPS_SCRIPT_URL" in text):
+        errors.append("js/common.js does not define a valid Apps Script Web App endpoint or staging configuration.")
     if "AKfycbYOUR" in text or "YOUR_DEPLOYMENT" in text:
         errors.append("js/common.js still contains a placeholder deployment ID.")
 
@@ -185,6 +185,20 @@ if payment_setup.exists():
                      "PAYMONGO_LIVE_WEBHOOK_SECRET", "checkout_session.payment.paid"):
         if required not in setup_text:
             errors.append(f"PayMongo setup instructions are missing {required}.")
+
+
+staging_worker = ROOT / "cloudflare" / "staging-worker.js"
+if staging_worker.exists():
+    staging_text = staging_worker.read_text(encoding="utf-8")
+    for required in ("STAGING_APPS_SCRIPT_URL", "PAYMONGO_TEST_WEBHOOK_SECRET",
+                     "/api/payments/create-checkout", "/api/payments/webhook",
+                     "This staging endpoint accepts test-mode events only"):
+        if required not in staging_text:
+            errors.append(f"Isolated staging Worker is missing {required}.")
+    if "jueh-tailoring-portal.crissahnwarl.workers.dev" in staging_text or "ahnwars.github.io" in staging_text:
+        errors.append("Staging Worker must not call or authorize the production site.")
+    if "livePayments: false" not in staging_text:
+        errors.append("Staging Worker must explicitly report that live payments are disabled.")
 
 if errors:
     print("Release QA failed:")
