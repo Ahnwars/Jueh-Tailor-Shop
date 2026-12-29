@@ -525,6 +525,9 @@ function sendPaymentVerifiedNotification_(order) {
  * Failed sends are retried with backoff, then marked Failed for review.
  */
 function processEmailQueue() {
+  // Process SMS separately from the customer-facing order request so TextBee latency cannot delay order confirmation.
+  try { processSmsQueue_(); }
+  catch (smsQueueError) { Logger.log('SMS queue processor warning: ' + smsQueueError.message); }
   for (var sent = 0; sent < EMAIL_QUEUE_BATCH_SIZE; sent++) {
     var quota;
     try { quota = MailApp.getRemainingDailyQuota(); }
