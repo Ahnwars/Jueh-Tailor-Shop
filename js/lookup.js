@@ -303,8 +303,12 @@ document.addEventListener('DOMContentLoaded', function () {
         : 'The shop has not entered a confirmed quotation yet. No payment is due through this website.';
     }
     if (onlinePaymentActions) {
-      if (totalCents > 0 && balanceCents > 0) onlinePaymentActions.classList.remove('hidden');
-      else onlinePaymentActions.classList.add('hidden');
+      var orderAccepted = String(order['Status'] || '').trim() === 'Ongoing';
+      if (orderAccepted && totalCents > 0 && balanceCents > 0) {
+        onlinePaymentActions.classList.remove('hidden');
+      } else {
+        onlinePaymentActions.classList.add('hidden');
+      }
     }
     if (paymentReturnStatus && paymentReturnKind === 'success') {
       paymentReturnStatus.classList.remove('hidden');
