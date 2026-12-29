@@ -205,7 +205,14 @@ document.addEventListener('DOMContentLoaded', function () {
     callApi('getWebsiteAnalytics', {}, 20000)
       .then(function (res) {
         if (!res || res.status !== 'ok') {
-          recentTarget.innerHTML = '<p class="owner-empty">Visitor statistics are temporarily unavailable.</p>';
+          const detail = res && res.message
+            ? String(res.message).slice(0, 220)
+            : 'The analytics service returned no usable response.';
+          recentTarget.textContent = '';
+          const error = document.createElement('p');
+          error.className = 'owner-empty';
+          error.textContent = 'Visitor statistics are unavailable. ' + detail;
+          recentTarget.appendChild(error);
           return;
         }
 
