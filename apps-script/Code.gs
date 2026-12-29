@@ -752,6 +752,110 @@ function getWebsiteAnalytics_() {
 }
 
 
+/**
+ * Returns an attached design file to an authenticated Owner/Admin portal.
+ * Drive files remain private; the Apps Script service reads the bytes server-side.
+ */
+function getDesignImage_(p) {
+  var orderId = String(p.orderId || '').trim();
+  if (!orderId || orderId.length > 80) return errorOut_('Invalid order ID.');
+
+  var sheet = getOrdersSheet_();
+  var values = sheet.getDataRange().getValues();
+  if (!values || values.length < 2) return errorOut_('No design file is attached to this order.');
+
+  var headers = values[0].map(function (value) { return String(value || '').trim(); });
+  var orderIdColumn = headers.indexOf('OrderID');
+  if (orderIdColumn < 0) orderIdColumn = headers.indexOf('Order ID');
+  var designColumn = headers.indexOf('Design File');
+  if (orderIdColumn < 0 || designColumn < 0) {
+    return errorOut_('The order sheet is missing its design-file columns.');
+  }
+
+  var driveUrl = '';
+  for (var i = 1; i < values.length; i++) {
+    if (String(values[i][orderIdColumn] || '').trim() === orderId) {
+      driveUrl = String(values[i][designColumn] || '').trim();
+      break;
+    }
+  }
+  if (!driveUrl) return errorOut_('No design file is attached to this order.');
+
+  // Design File is written by this application from DriveApp.getUrl().
+  // Accept only Google Drive file URLs and extract the file ID.
+  if (!/^https:\/\/drive\\.google\\.com\//i.test(driveUrl)) {
+    return errorOut_('The saved design-file reference is invalid.');
+  }
+  var idMatch = driveUrl.match(/\/file\/d\/([A-Za-z0-9_-]{25,})/) ||
+    driveUrl.match(/[?&]id=([A-Za-z0-9_-]{25,})/);
+  if (!idMatch) return errorOut_('The saved design-file reference is invalid.');
+
+  try {
+    var folderIterator = DriveApp.getFoldersByName(DESIGN_FOLDER_NAME);
+    if (!folderIterator.hasNext()) return errorOut_('The design storage folder could not be found.');
+    var designFolder = folderIterator.next();
+    var file = DriveApp.getFileById(idMatch[1]);
+
+    // Do not turn this endpoint into a general Drive-file reader. The file
+    // must be inside the private folder used by the customer upload workflow.
+    var parents = file.getParents();
+    var belongsToDesignFolder = false;
+    while (parents.hasNext()) {
+      if (parents.next().getId() === designFolder.getId()) {
+        belongsToDesignFolder = true;
+        break;
+      }
+    }
+    if (!belongsToDesignFolder) return errorOut_('The design file is not in the shop design folder.');
+
+    var mimeType = String(file.getMimeType() || '').toLowerCase();
+    if (!Object.prototype.hasOwnProperty.call(ALLOWED_MIME_TYPES, mimeType)) {
+      return errorOut_('This design file type cannot be previewed.');
+    }
+    if (Number(file.getSize()) > MAX_UPLOAD_BYTES) {
+      return errorOut_('This design file is larger than the supported 5 MB limit.');
+    }
+
+    var blob = file.getBlob();
+    if (p.thumb && mimeType.indexOf('image/') === 0) {
+      try {
+        var thumbnail = file.getThumbnail();
+        if (thumbnail && thumbnail.getBytes().length > 0) blob = thumbnail;
+      } catch (thumbnailError) {
+        // The original image remains a valid fallback when Drive has no thumbnail.
+      }
+    }
+
+    var bytes = blob.getBytes();
+    var responseMimeType = String(blob.getContentType() || mimeType).toLowerCase();
+    if (!bytes || !bytes.length || bytes.length > MAX_UPLOAD_BYTES) {
+      return errorOut_('The design file could not be read or is too large.');
+    }
+    if (responseMimeType.indexOf('image/') === 0 &&
+        responseMimeType !== 'image/jpeg' &&
+        responseMimeType !== 'image/png' &&
+        responseMimeType !== 'image/webp') {
+      responseMimeType = mimeType;
+      blob = file.getBlob();
+      bytes = blob.getBytes();
+    }
+    if (!Object.prototype.hasOwnProperty.call(ALLOWED_MIME_TYPES, responseMimeType)) {
+      responseMimeType = mimeType;
+    }
+
+    return jsonOut_({
+      status: 'ok',
+      name: file.getName(),
+      mimeType: responseMimeType,
+      size: bytes.length,
+      data: Utilities.base64Encode(bytes)
+    });
+  } catch (err) {
+    Logger.log('Design file retrieval failed for order ' + orderId + ': ' + (err && err.message ? err.message : err));
+    return errorOut_('The design file could not be loaded. Check that it still exists in the shop Google Drive folder.');
+  }
+}
+
 function handleRequest_(p, method) {
   var action = String(p.action || '').trim();
   method = String(method || 'GET').toUpperCase();
@@ -773,6 +877,7 @@ function handleRequest_(p, method) {
   if (portalAuthorizationError) return portalAuthorizationError;
 
   if (action === 'getWebsiteAnalytics') return getWebsiteAnalytics_();
+  if (action === 'getDesignImage') return getDesignImage_(p);
 
   if (action === 'newOrder') {
     if (!siteIsOpen_()) return errorOut_('Orders are currently paused. Please check back later.');
