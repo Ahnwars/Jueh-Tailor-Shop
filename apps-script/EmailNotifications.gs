@@ -706,3 +706,189 @@ function queueTestEmailNotification() {
   if (!result.queued) throw new Error('Test email could not be queued: ' + result.reason);
   return 'Test email queued for ' + recipient + '. The time-driven trigger will send it.';
 }
+
+
+var SMS_QUEUE_HEADERS_ = [
+  'QueueID', 'DedupeKey', 'CreatedAt', 'To', 'Message',
+  'Status', 'Attempts', 'NextAttemptAt', 'LastError',
+  'LastAttemptAt', 'SentAt', 'OrderID'
+];
+var SMS_QUEUE_BATCH_SIZE_ = 3;
+var SMS_QUEUE_MAX_ATTEMPTS_ = 4;
+var SMS_QUEUE_STALE_MS_ = 20 * 60 * 1000;
+
+function getSmsQueueSheet_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName('SmsQueue');
+  if (!sheet) sheet = ss.insertSheet('SmsQueue');
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(SMS_QUEUE_HEADERS_);
+    sheet.setFrozenRows(1);
+    return sheet;
+  }
+  var current = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0];
+  SMS_QUEUE_HEADERS_.forEach(function (header) {
+    if (current.indexOf(header) === -1) {
+      sheet.getRange(1, sheet.getLastColumn() + 1).setValue(header);
+      current.push(header);
+    }
+  });
+  return sheet;
+}
+
+/** Save an order-created SMS for the existing one-minute queue trigger. */
+function queueOrderReceivedSms_(contact, orderId) {
+  var normalized = normalizeContact_(contact);
+  var recipient = normalizeSmsPhone_(normalized);
+  if (!recipient) return { queued: false, reason: 'invalid_phone' };
+
+  var id = String(orderId || '').trim();
+  if (!id) return { queued: false, reason: 'missing_order_id' };
+  var dedupeKey = 'order-received:' + id;
+  var trackUrl = buildCustomerTrackUrl_(id, normalized);
+  var message = 'Jueh Tailoring: We received your order. Order ID: ' + id +
+    '. Phone used: ' + normalized +
+    '. Track your order and message us: ' + trackUrl;
+
+  var lock = LockService.getScriptLock();
+  var locked = false;
+  try {
+    lock.waitLock(5000);
+    locked = true;
+    var sheet = getSmsQueueSheet_();
+    var last = sheet.getLastRow();
+    if (last >= 2) {
+      var match = sheet.getRange(2, 2, last - 1, 1)
+        .createTextFinder(dedupeKey).matchEntireCell(true).findNext();
+      if (match) {
+        var row = match.getRow();
+        var status = String(sheet.getRange(row, 6).getValue() || '');
+        return {
+          queued: ['Pending', 'Retry', 'Sending', 'Sent'].indexOf(status) !== -1,
+          alreadyQueued: true,
+          status: status
+        };
+      }
+    }
+    sheet.appendRow([
+      Utilities.getUuid(), dedupeKey, new Date(), recipient, message,
+      'Pending', 0, new Date(), '', '', '', id
+    ]);
+    return { queued: true, status: 'Pending' };
+  } catch (err) {
+    Logger.log('Order SMS queue insert failed: ' + (err && err.message ? err.message : err));
+    return { queued: false, reason: 'queue_error' };
+  } finally {
+    if (locked) {
+      try { lock.releaseLock(); } catch (ignore) {}
+    }
+  }
+}
+
+/** Called by the existing processEmailQueue time trigger. */
+function processSmsQueue_() {
+  for (var sent = 0; sent < SMS_QUEUE_BATCH_SIZE_; sent++) {
+    var job = claimNextSms_();
+    if (!job) return;
+
+    var result;
+    try {
+      result = sendTextBeeSms_(job.to, job.message, job.orderId);
+    } catch (err) {
+      result = { sent: false, reason: 'request_failed', message: err.message };
+    }
+
+    if (result && result.sent) {
+      finishSmsQueueJob_(job.rowNumber, 'Sent', '', new Date());
+      continue;
+    }
+
+    var reason = String(result && result.reason || 'request_failed');
+    var terminal = ['not_configured', 'invalid_phone'].indexOf(reason) !== -1 ||
+      job.attempts >= SMS_QUEUE_MAX_ATTEMPTS_;
+    var delayMinutes = job.attempts === 1 ? 2 : job.attempts === 2 ? 10 : 30;
+    var next = terminal ? '' : new Date(Date.now() + delayMinutes * 60 * 1000);
+    finishSmsQueueJob_(job.rowNumber, terminal ? 'Failed' : 'Retry', reason, next);
+  }
+}
+
+function claimNextSms_() {
+  var lock = LockService.getScriptLock();
+  var locked = false;
+  try {
+    lock.waitLock(5000);
+    locked = true;
+    var sheet = getSmsQueueSheet_();
+    var last = sheet.getLastRow();
+    if (last < 2) return null;
+    var rows = sheet.getRange(2, 1, last - 1, SMS_QUEUE_HEADERS_.length).getValues();
+    var now = Date.now();
+
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      var status = String(row[5] || '');
+      var attempts = Number(row[6] || 0);
+      var nextAt = row[7] instanceof Date ? row[7] : (row[7] ? new Date(row[7]) : null);
+      var lastAttempt = row[9] instanceof Date ? row[9] : (row[9] ? new Date(row[9]) : null);
+
+      if (status === 'Sending') {
+        if (lastAttempt && now - lastAttempt.getTime() > SMS_QUEUE_STALE_MS_) {
+          status = attempts >= SMS_QUEUE_MAX_ATTEMPTS_ ? 'Failed' : 'Retry';
+          sheet.getRange(i + 2, 6).setValue(status);
+          if (status === 'Failed') continue;
+        } else {
+          continue;
+        }
+      }
+      if (status !== 'Pending' && status !== 'Retry') continue;
+      if (nextAt && !isNaN(nextAt.getTime()) && nextAt.getTime() > now) continue;
+      if (attempts >= SMS_QUEUE_MAX_ATTEMPTS_) {
+        sheet.getRange(i + 2, 6).setValue('Failed');
+        continue;
+      }
+
+      attempts++;
+      sheet.getRange(i + 2, 6, 1, 1).setValue('Sending');
+      sheet.getRange(i + 2, 7, 1, 1).setValue(attempts);
+      sheet.getRange(i + 2, 10, 1, 1).setValue(new Date());
+      SpreadsheetApp.flush();
+      return {
+        rowNumber: i + 2,
+        to: String(row[3] || ''),
+        message: String(row[4] || ''),
+        attempts: attempts,
+        orderId: String(row[11] || '')
+      };
+    }
+    return null;
+  } catch (err) {
+    Logger.log('SMS queue claim failed: ' + (err && err.message ? err.message : err));
+    return null;
+  } finally {
+    if (locked) {
+      try { lock.releaseLock(); } catch (ignore) {}
+    }
+  }
+}
+
+function finishSmsQueueJob_(rowNumber, status, errorText, sentAtOrNextAttempt) {
+  var lock = LockService.getScriptLock();
+  var locked = false;
+  try {
+    lock.waitLock(5000);
+    locked = true;
+    var sheet = getSmsQueueSheet_();
+    sheet.getRange(rowNumber, 6).setValue(status);
+    sheet.getRange(rowNumber, 8).setValue(status === 'Retry' ? sentAtOrNextAttempt : '');
+    sheet.getRange(rowNumber, 9).setValue(String(errorText || '').slice(0, 500));
+    if (status === 'Sent') sheet.getRange(rowNumber, 11).setValue(sentAtOrNextAttempt || new Date());
+    SpreadsheetApp.flush();
+  } catch (err) {
+    Logger.log('SMS queue result update failed for row ' + rowNumber + ': ' + (err && err.message ? err.message : err));
+  } finally {
+    if (locked) {
+      try { lock.releaseLock(); } catch (ignore) {}
+    }
+  }
+}
+
