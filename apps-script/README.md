@@ -7,7 +7,12 @@ This folder contains the backend source used by the Jueh Tailoring website. It k
 - `Code.gs`: orders, validation, uploads, tracking, and the iframe response bridge.
 - `Messaging.gs`: order chat, website chat, owner inbox, and roster handling.
 - `EmailNotifications.gs`: queued email delivery, retries, and trigger setup.
+- `PaymentReceipts.gs`: private GCash receipt submissions, validation and the spreadsheet review menu.
 - [`INSTALL.txt`](INSTALL.txt): complete installation, authorization, deployment, and test instructions.
+
+## Manual GCash payments
+
+The customer tracking page can display the shop's GCash number and/or QR. Receipt screenshots are stored privately and remain pending until the shop verifies the actual incoming transfer. The `PaymentSubmissions` sheet and the **Jueh Payments** spreadsheet menu support owner review and ledger recording. See [cloudflare/STAGING_SETUP.md](../cloudflare/STAGING_SETUP.md).
 
 ## Email notifications
 
