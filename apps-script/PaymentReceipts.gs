@@ -181,6 +181,11 @@ function submitPaymentReceipt_(p) {
       if (String(rows[si][c['OrderID']] || '') === orderId &&
           String(rows[si][c['Contact Hash']] || '') === contactHash &&
           String(rows[si][c['Client Request ID']] || '') === requestId) {
+        var sameAmount = Math.round((Number(rows[si][c['Amount']]) || 0) * 100) === Math.round(amount * 100);
+        var sameReference = String(rows[si][c['Reference']] || '') === reference;
+        if (!sameAmount || !sameReference) {
+          return errorOut_('This receipt request was already used with different payment details. Refresh the order and submit a new receipt request.');
+        }
         return jsonOut_({
           status: 'ok',
           alreadyReceived: true,
