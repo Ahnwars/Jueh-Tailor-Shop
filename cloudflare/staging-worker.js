@@ -99,24 +99,53 @@ function gcashSettings(env) {
 }
 
 async function checkAppsScriptBackend(env) {
+  const unavailable = {
+    reachable: false,
+    codeInstalled: false,
+    receiptSheetReady: false,
+    receiptFolderReady: false,
+    receiptFolderPrivate: false,
+    manualGcashReady: false
+  };
+
   let endpoint;
   try { endpoint = stagingAppsScriptUrl(env); }
-  catch (error) { return false; }
+  catch (error) { return unavailable; }
 
   try {
     const payload = new URLSearchParams();
-    payload.set("payload", JSON.stringify({ action: "getSiteStatus" }));
+    payload.set("payload", JSON.stringify({ action: "getManualGcashStatus" }));
     const response = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
       body: payload.toString(),
       redirect: "follow"
     });
-    if (!response.ok) return false;
+    if (!response.ok) return unavailable;
+
     const result = await response.json();
-    return Boolean(result && result.status === "ok" && typeof result.open === "boolean");
+    if (!result || typeof result !== "object") return unavailable;
+
+    const codeInstalled = result.status === "ok" &&
+      result.manualGcashCodeInstalled === true &&
+      result.paymentMode === "manual-gcash";
+    const receiptSheetReady = result.receiptSheetReady === true;
+    const receiptFolderReady = result.receiptFolderReady === true;
+    const receiptFolderPrivate = result.receiptFolderPrivate === true;
+
+    return {
+      reachable: true,
+      codeInstalled: codeInstalled,
+      receiptSheetReady: receiptSheetReady,
+      receiptFolderReady: receiptFolderReady,
+      receiptFolderPrivate: receiptFolderPrivate,
+      manualGcashReady: Boolean(
+        codeInstalled && receiptSheetReady && receiptFolderReady && receiptFolderPrivate &&
+        result.manualGcashReady === true
+      )
+    };
   } catch (error) {
-    return false;
+    return unavailable;
   }
 }
 
@@ -156,13 +185,19 @@ export default {
     const path = url.pathname;
 
     if (request.method === "GET" && path === "/api/health") {
-      const backendConfigured = await checkAppsScriptBackend(env);
+      const backend = await checkAppsScriptBackend(env);
       const payment = gcashSettings(env);
       return json({
         status: "ok",
         environment: "staging",
         paymentMode: "manual-gcash",
-        backendConfigured: backendConfigured,
+        backendReachable: backend.reachable,
+        backendConfigured: Boolean(backend.reachable && backend.codeInstalled),
+        manualGcashCodeInstalled: backend.codeInstalled,
+        receiptSheetReady: backend.receiptSheetReady,
+        receiptFolderReady: backend.receiptFolderReady,
+        receiptFolderPrivate: backend.receiptFolderPrivate,
+        manualGcashReady: backend.manualGcashReady,
         gcashConfigured: Boolean(payment.number || payment.qrImageUrl),
         gcashNumberConfigured: Boolean(payment.number),
         gcashQrConfigured: Boolean(payment.qrImageUrl),
