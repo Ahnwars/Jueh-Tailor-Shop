@@ -67,14 +67,16 @@ INSTALL
 10. If TextBee is enabled, confirm the API key/device settings and run a
    controlled SMS test before relying on customer SMS notices.
 11. Deploy > Manage deployments > Edit the Web App > New version > Deploy.
-    Keep the deployment URL configured in js/common.js. Do not create an
-    unrelated deployment unless you intentionally update the frontend endpoint.
+    For staging, keep the new Web App URL in Cloudflare's STAGING_APPS_SCRIPT_URL
+    runtime variable. Do not replace the production endpoint.
 12. Run a controlled test order. Confirm the Orders row, design file, tracking
     lookup, customer/owner email, customer messages, owner reply and status
     notifications.
-12. Record a small test payment, ensure PaymentHistory totals match Amount Paid,
-    verify the payment from the owner dashboard, and confirm the customer lookup
-    shows PAYMENT VERIFIED and the correct remaining balance.
+13. Test manual GCash with a dummy order. Submit a receipt screenshot, confirm
+    it appears as Pending Verification in PaymentSubmissions, and verify that
+    Amount Paid and PaymentHistory do not change on upload. Check the actual
+    incoming GCash transaction, then select the row and use Jueh Payments >
+    Record selected verified GCash receipt. Confirm the ledger and customer lookup.
 
 PRESERVATION
 - Keep existing Script Properties and all existing Orders, Settings, Messages,
