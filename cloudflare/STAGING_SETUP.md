@@ -100,13 +100,21 @@ Open:
 
 https://jueh-tailoring-payment-staging.crissahnwarl.workers.dev/api/health
 
-Expected configuration once the Apps Script web app is reachable:
+Expected fields after setup:
 
 - `environment: staging`
 - `paymentMode: manual-gcash`
-- `backendConfigured: true`
+- `backendReachable: true` when the supplied Apps Script URL responds
+- `backendConfigured: true` only when the manual-GCash code is deployed
+- `manualGcashCodeInstalled: true` when the new Apps Script files are deployed
+- `receiptSheetReady: true` after the PaymentSubmissions sheet is initialized
+- `receiptFolderPrivate: true` when the receipt folder exists and is not publicly shared
+- `manualGcashReady: true` only when the code, sheet, and private folder are all ready
 - `gcashConfigured: true` once a number or QR image URL is set
 - `livePayments: false`
+
+A reachable Apps Script URL alone is not enough. Do not test receipt uploads until
+`manualGcashReady` is `true`.
 
 ## Production boundary
 
