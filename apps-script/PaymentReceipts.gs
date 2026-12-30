@@ -636,3 +636,19 @@ function recordSelectedGcashReceipt_() {
     ui.ButtonSet.OK
   );
 }
+
+
+/**
+ * Run once from the Apps Script editor after adding PaymentReceipts.gs.
+ * Creates the visible PaymentSubmissions tab and private receipt folder, and
+ * prompts the project owner to authorize the Drive access used by customer uploads.
+ */
+function initializeManualGcashReceipts() {
+  var sheet = getPaymentSubmissionsSheet_();
+  var folder = getPaymentReceiptsFolder_();
+  SpreadsheetApp.flush();
+  Logger.log('Manual GCash receipt storage is ready.');
+  Logger.log('Submission sheet: ' + sheet.getName());
+  Logger.log('Private Drive folder: ' + folder.getName());
+  return 'Manual GCash receipt storage initialized.';
+}
