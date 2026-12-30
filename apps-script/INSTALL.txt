@@ -8,6 +8,8 @@ FILES
   recovery requests, and message writes.
 - EmailNotifications.gs: durable email queue, retry worker, TextBee SMS helpers,
   trigger installer, customer email templates, and a queued test-email helper.
+- PaymentReceipts.gs: private GCash screenshot storage, customer submission checks,
+  duplicate-request protection, and the Jueh Payments spreadsheet review menu.
 
 NOTIFICATIONS
 - Email customers: order received, order-status changes, owner replies,
@@ -51,22 +53,23 @@ INSTALL
 3. Replace Code.gs with the repository's current Code.gs.
 4. Replace Messaging.gs with the repository's current Messaging.gs.
 5. Create or replace the separate EmailNotifications file with EmailNotifications.gs.
-   Keep all three script files separate.
-6. Preserve existing Script Properties, especially OWNER_PASSCODE,
+6. Create a separate PaymentReceipts.gs file and paste the matching repository file.
+   Keep all four script files separate.
+7. Preserve existing Script Properties, especially OWNER_PASSCODE,
    ADMIN_PASSCODE, TEXTBEE_API_KEY and TEXTBEE_DEVICE_ID. Add OWNER_NOTIFY_EMAIL
    with the shop owner's email address. If omitted, the script owner's effective
    email may be used when Google makes it available.
-7. Save, choose installEmailNotificationTrigger from the function selector,
+8. Save, choose installEmailNotificationTrigger from the function selector,
    and click Run. Complete Google's authorization prompt. This creates or checks
    the EmailQueue sheet and installs one one-minute time-driven trigger.
-8. Choose queueTestEmailNotification and click Run. Check the configured owner
+9. Choose queueTestEmailNotification and click Run. Check the configured owner
    inbox (including Spam) and the EmailQueue tab for a Sent row.
-9. If TextBee is enabled, confirm the API key/device settings and run a
+10. If TextBee is enabled, confirm the API key/device settings and run a
    controlled SMS test before relying on customer SMS notices.
-10. Deploy > Manage deployments > Edit the Web App > New version > Deploy.
+11. Deploy > Manage deployments > Edit the Web App > New version > Deploy.
     Keep the deployment URL configured in js/common.js. Do not create an
     unrelated deployment unless you intentionally update the frontend endpoint.
-11. Run a controlled test order. Confirm the Orders row, design file, tracking
+12. Run a controlled test order. Confirm the Orders row, design file, tracking
     lookup, customer/owner email, customer messages, owner reply and status
     notifications.
 12. Record a small test payment, ensure PaymentHistory totals match Amount Paid,
@@ -75,12 +78,13 @@ INSTALL
 
 PRESERVATION
 - Keep existing Script Properties and all existing Orders, Settings, Messages,
-  Chats, Roster, PaymentHistory and EmailQueue records.
+  Chats, Roster, PaymentHistory, PaymentSubmissions and EmailQueue records.
 - Do not run repairMessagingDatabaseSheets(); this update does not require a
   messaging database migration.
-- The owner should verify the actual receipt or cash record before using
-  Mark payment as verified. The backend refuses verification if PaymentHistory
-  does not reconcile with the Amount Paid summary.
+- The owner must verify an actual GCash transaction or cash receipt before
+  recording or verifying it. A customer-uploaded screenshot is not proof of funds.
+  The Jueh Payments spreadsheet menu records the matching pending receipt through
+  the ledger and existing verification workflow.
 - Verification is separate from being paid in full. A verified partial payment
   still has an outstanding balance.
 - Customer notices are deduplicated by order. Do not manually duplicate queue
