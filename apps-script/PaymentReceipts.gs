@@ -45,8 +45,8 @@ function getPaymentSubmissionsSheet_() {
       .setValues([PAYMENT_SUBMISSION_HEADERS_]);
     sheet.setFrozenRows(1);
     sheet.getRange('A:B').setNumberFormat('@');
-    sheet.getRange('D:K').setNumberFormat('@');
-    try { sheet.hideSheet(); } catch (ignore) {}
+    sheet.getRange('D:E').setNumberFormat('@');
+    sheet.getRange('H:K').setNumberFormat('@');
     return sheet;
   }
 
@@ -68,7 +68,6 @@ function getPaymentSubmissionsSheet_() {
     }
   });
   sheet.setFrozenRows(1);
-  try { sheet.hideSheet(); } catch (ignoreHide) {}
   return sheet;
 }
 
@@ -429,4 +428,49 @@ function getPaymentReceipt_(p) {
     Logger.log('Payment receipt retrieval error: ' + err.message);
     return errorOut_('The receipt image could not be loaded.');
   }
+}
+
+
+/**
+ * Queue an owner notice with a private Drive link. The link is not made public;
+ * it is accessible only to accounts that already have permission to the file.
+ */
+function queuePaymentReceiptSubmittedEmail_(record) {
+  var recipient = getOwnerNotifyEmail_();
+  if (!recipient) return { queued: false, reason: 'no_owner_email' };
+
+  var orderId = String(record.orderId || '');
+  var amount = Number(record.amount) || 0;
+  var reference = String(record.reference || '');
+  var receiptUrl = String(record.receiptUrl || '');
+  var submissionId = String(record.submissionId || '');
+  if (!orderId || !submissionId || !/^https:\/\/drive\.google\.com\//i.test(receiptUrl)) {
+    return { queued: false, reason: 'invalid_receipt_notice' };
+  }
+
+  var subject = 'GCash receipt submitted — ' + orderId;
+  var body = 'A customer submitted a GCash payment receipt.\n\n' +
+    'Order ID: ' + orderId + '\n' +
+    'Amount claimed: PHP ' + amount.toFixed(2) + '\n' +
+    'GCash reference: ' + reference + '\n' +
+    'Submission: ' + submissionId + '\n\n' +
+    'Private receipt file (sign in with an account that has access):\n' + receiptUrl + '\n\n' +
+    'Important: A screenshot is not proof that funds were received. Check the actual GCash transaction history before recording or verifying the payment.';
+  var html = '<div style="font-family:Arial,sans-serif;line-height:1.6;color:#242424">' +
+    '<p>A customer submitted a GCash payment receipt.</p>' +
+    '<p><b>Order ID:</b> ' + emailHtmlEscape_(orderId) +
+    '<br><b>Amount claimed:</b> PHP ' + amount.toFixed(2) +
+    '<br><b>GCash reference:</b> ' + emailHtmlEscape_(reference) +
+    '<br><b>Submission:</b> ' + emailHtmlEscape_(submissionId) + '</p>' +
+    '<p><a href="' + emailHtmlEscape_(receiptUrl) + '">Open private receipt file</a></p>' +
+    '<p><b>Important:</b> A screenshot is not proof that funds were received. Check the actual GCash transaction history before recording or verifying the payment.</p>' +
+    '</div>';
+
+  return queueEmail_(
+    recipient,
+    subject,
+    body,
+    'payment-receipt-submitted:' + submissionId,
+    html
+  );
 }
