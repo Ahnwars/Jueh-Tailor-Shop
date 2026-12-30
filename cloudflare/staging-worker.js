@@ -18,6 +18,7 @@ const PUBLIC_ASSETS = new Map([
   ["/lookup.html", "lookup.html"],
   ["/policy.html", "policy.html"],
   ["/css/base.css", "css/base.css"],
+  ["/css/panel.css", "css/panel.css"],
   ["/css/home.css", "css/home.css"],
   ["/css/chat.css", "css/chat.css"],
   ["/css/policy.css", "css/policy.css"],
@@ -140,7 +141,7 @@ async function verifyTestWebhookSignature(rawBody, header, secret) {
   });
   const timestamp = String(parts.t || "");
   const supplied = String(parts.te || "");
-  if (!/^[0-9]{9,12}$/.test(timestamp) || !supplied) return false;
+  if (!/^[0-9]{9,12}$/.test(timestamp) || !/^[0-9a-f]{64}$/i.test(supplied)) return false;
 
   const key = await crypto.subtle.importKey(
     "raw",
@@ -220,6 +221,26 @@ async function receiveTestWebhook(request, env) {
     return json({ status: "error", message: "Invalid webhook payload." }, 400);
   }
 
+  // Verify the exact raw request body before parsing or acting on the event.
+  const secret = String(env.PAYMONGO_TEST_WEBHOOK_SECRET || "");
+  if (secret.length < 20) {
+    return json({ status: "error", message: "Test webhook verification is not configured." }, 503);
+  }
+
+  let verified = false;
+  try {
+    verified = await verifyTestWebhookSignature(
+      rawBody,
+      request.headers.get("Paymongo-Signature") || "",
+      secret
+    );
+  } catch (error) {
+    verified = false;
+  }
+  if (!verified) {
+    return json({ status: "error", message: "Webhook signature verification failed." }, 401);
+  }
+
   let event;
   try { event = JSON.parse(rawBody); }
   catch (error) { return json({ status: "error", message: "Invalid webhook payload." }, 400); }
@@ -231,22 +252,6 @@ async function receiveTestWebhook(request, env) {
   if (eventMode !== false && String(eventMode).toLowerCase() !== "false") {
     return json({ status: "error", message: "This staging endpoint accepts test-mode events only." }, 403);
   }
-
-  const secret = String(env.PAYMONGO_TEST_WEBHOOK_SECRET || "");
-  if (secret.length < 20) {
-    return json({ status: "error", message: "Test webhook verification is not configured." }, 503);
-  }
-  let verified = false;
-  try {
-    verified = await verifyTestWebhookSignature(
-      rawBody,
-      request.headers.get("Paymongo-Signature") || "",
-      secret
-    );
-  } catch (error) {
-    verified = false;
-  }
-  if (!verified) return json({ status: "error", message: "Webhook signature verification failed." }, 401);
 
   const eventType = String(attributes.type || root.type || event.type || "");
   if (eventType !== "checkout_session.payment.paid") {
@@ -271,7 +276,6 @@ async function receiveTestWebhook(request, env) {
     return json({ status: "error", message: "Test payment could not be reconciled." }, 500);
   }
 }
-
 async function serveAsset(path, env) {
   if (path === "/js/staging-config.js") {
     let publicUrl = "";
