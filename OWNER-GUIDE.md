@@ -43,6 +43,16 @@ An owner email alert is queued when `OWNER_NOTIFY_EMAIL` is configured. The requ
 - Verify payments using the shop's own records.
 
 ## Payment emails
+## Customer-submitted GCash receipts
+
+- Customers can see the shop's GCash number and/or QR code after the order is accepted and the quotation is saved.
+- A customer may submit the amount, GCash reference number and a screenshot. These are stored in the private `PaymentSubmissions` sheet and the private `Jueh Tailoring — Payment Receipts` Drive folder.
+- A submission marked `Pending Verification` is not a recorded payment. Do not change the order's paid amount based only on a screenshot or the customer's message.
+- Open the private receipt file, then independently check that the matching funds arrived in the shop's GCash account. Verify the amount, reference and order.
+- In the staging spreadsheet, select that row in `PaymentSubmissions` and use **Jueh Payments → Record selected verified GCash receipt**. This records the transaction in PaymentHistory, updates the order balance and sends the existing payment/verification notices.
+- If the script reports that payment was recorded but verification needs attention, inspect Orders and PaymentHistory before attempting anything again. Never record the same receipt twice.
+
+
 - When a payment is recorded, an email customer receives a payment receipt update showing the latest amount, total paid, remaining balance and whether the order is partially paid or paid in full.
 - A payment-recorded email is not the same as the separate **Mark payment as verified** action. Verify only after checking the real receipt or cash record and reconciling PaymentHistory.
 - Saving a quotation without recording a payment does not send a payment email.
