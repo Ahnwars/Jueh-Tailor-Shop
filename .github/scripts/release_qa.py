@@ -134,71 +134,66 @@ if backend.exists() and (ROOT / "index.html").exists() and (ROOT / "js" / "home.
     if ".form-honeypot" not in home_style:
         errors.append("Public order form honeypot is not hidden by the homepage stylesheet.")
 
-# PayMongo hosted checkout invariants. These checks intentionally run on
-# the isolated payment-development branch as well as the normal release branches.
-worker = ROOT / "cloudflare" / "worker.js"
-payment_setup = ROOT / "apps-script" / "PAYMONGO_SETUP.md"
+# Manual GCash receipt workflow invariants.
+receipts = ROOT / "apps-script" / "PaymentReceipts.gs"
+staging_worker = ROOT / "cloudflare" / "staging-worker.js"
+staging_setup = ROOT / "cloudflare" / "STAGING_SETUP.md"
 
-if worker.exists() and backend.exists() and lookup.exists():
-    worker_text = worker.read_text(encoding="utf-8")
-    backend_text = backend.read_text(encoding="utf-8")
+for required in (receipts, staging_worker, staging_setup):
+    if not required.exists():
+        errors.append(f"Missing manual GCash release file: {required.relative_to(ROOT)}")
+
+if backend.exists() and receipts.exists() and lookup.exists():
+    server = backend.read_text(encoding="utf-8")
+    receipt_backend = receipts.read_text(encoding="utf-8")
     customer_lookup = lookup.read_text(encoding="utf-8")
     customer_page = ROOT / "lookup.html"
     customer_html = customer_page.read_text(encoding="utf-8") if customer_page.exists() else ""
 
-    if worker_text.count("async function createPublicPaymentCheckout(") != 1:
-        errors.append("PayMongo checkout must have exactly one public Worker handler.")
-    if worker_text.count("async function receivePayMongoWebhook(") != 1:
-        errors.append("PayMongo webhook must have exactly one Worker verifier.")
-    if "/api/payments/create-checkout" not in worker_text or "/api/payments/webhook" not in worker_text:
-        errors.append("PayMongo checkout or webhook route is missing.")
-    if "verifyPayMongoWebhookSignature" not in worker_text:
-        errors.append("PayMongo webhook signature verification is missing.")
-    if "PAYMONGO_TEST_WEBHOOK_SECRET" not in worker_text or "PAYMONGO_LIVE_WEBHOOK_SECRET" not in worker_text:
-        errors.append("PayMongo test and live webhook secrets must be separate.")
-    if "/api/payments/checkout" in worker_text or "/api/payments/availability" in worker_text:
-        errors.append("An obsolete duplicate PayMongo payment route is present.")
+    if "action === 'submitPaymentReceipt'" not in server or "function submitPaymentReceipt_(p)" not in receipt_backend:
+        errors.append("Customer GCash receipt submission is not connected to Apps Script.")
+    if "PaymentSubmissions" not in receipt_backend or "Pending Verification" not in receipt_backend:
+        errors.append("Customer receipts must be stored as pending submissions.")
+    if "function validatePaymentSubmissionForRecording_" not in receipt_backend or "paymentSubmissionId" not in server:
+        errors.append("Owner recording is not linked to the exact customer receipt submission.")
+    if "function recordSelectedGcashReceipt_" not in receipt_backend or "function onOpen()" not in receipt_backend:
+        errors.append("The Jueh Payments spreadsheet review menu is missing.")
+    if "function getPaymentSubmissionsForOrder_" not in receipt_backend or "'Payment Submissions': getPaymentSubmissionsForOrder_(lookupId)" not in server:
+        errors.append("Customer lookup is not returning sanitized receipt-submission status.")
+    if "PAYMENT_RECEIPTS_FOLDER_" not in receipt_backend or "DriveApp.Access.PRIVATE" not in receipt_backend:
+        errors.append("Customer payment screenshots are not stored in a private Drive folder.")
+    if "PAYMENT_RECEIPT_MAX_BYTES_ = 4 * 1024 * 1024" not in receipt_backend:
+        errors.append("Customer payment screenshots must be limited to 4 MB.")
+    if 'id="payment-receipt-form"' not in customer_html or 'id="payment-receipt-file"' not in customer_html:
+        errors.append("Customer order tracking is missing the GCash screenshot submission form.")
+    if "submitPaymentReceipt" not in customer_lookup or "JT_GCASH_NUMBER" not in customer_lookup or "JT_GCASH_QR_IMAGE_URL" not in customer_lookup:
+        errors.append("Customer tracking is not connected to the runtime GCash instructions and receipt API.")
+    if "Pending Verification" not in customer_lookup or "balance will not change" not in customer_lookup:
+        errors.append("Customer messaging must distinguish pending receipt upload from a recorded payment.")
+    if "PayMongo" in server or "PayMongo" in receipt_backend or "paymongo" in customer_lookup.lower():
+        errors.append("The manual GCash branch still contains the retired PayMongo payment flow.")
 
-    if "createOnlineCheckout" not in backend_text or "createPayMongoCheckout_(p)" not in backend_text:
-        errors.append("The trusted PayMongo checkout action is not connected to Apps Script.")
-    if "processPayMongoWebhook" not in backend_text or "processPayMongoWebhook_(p)" not in backend_text:
-        errors.append("The trusted PayMongo webhook reconciliation action is missing.")
-    if "ONLINE_PAYMENT_SHEET" not in backend_text or "Payment ID" not in backend_text:
-        errors.append("PayMongo checkout and webhook audit fields are missing.")
-    if "String(orderData[matchedRow][statusCol] || '').trim() !== 'Ongoing'" not in backend_text:
-        errors.append("The backend must reject checkout for orders not accepted by the shop.")
-
-    if 'id="pay-online-btn"' not in customer_html or "beginOnlinePayment" not in customer_lookup:
-        errors.append("Customer order tracking is missing the hosted payment action.")
-    if "orderAccepted" not in customer_lookup:
-        errors.append("Customer checkout must be hidden until the shop accepts the order.")
-    if "api/payments/create-checkout" not in customer_lookup:
-        errors.append("Customer checkout is not connected to the single PayMongo route.")
-
-    browser_sources = customer_lookup + (common.read_text(encoding="utf-8") if common.exists() else "")
-    if "PAYMONGO_SECRET_KEY" in browser_sources or "sk_test_" in browser_sources or "sk_live_" in browser_sources:
-        errors.append("A PayMongo secret key appears in browser-delivered JavaScript.")
-
-if payment_setup.exists():
-    setup_text = payment_setup.read_text(encoding="utf-8")
-    for required in ("PAYMONGO_SECRET_KEY", "PAYMONGO_TEST_WEBHOOK_SECRET",
-                     "PAYMONGO_LIVE_WEBHOOK_SECRET", "checkout_session.payment.paid"):
-        if required not in setup_text:
-            errors.append(f"PayMongo setup instructions are missing {required}.")
-
-
-staging_worker = ROOT / "cloudflare" / "staging-worker.js"
 if staging_worker.exists():
     staging_text = staging_worker.read_text(encoding="utf-8")
-    for required in ("STAGING_APPS_SCRIPT_URL", "PAYMONGO_TEST_WEBHOOK_SECRET",
-                     "/api/payments/create-checkout", "/api/payments/webhook",
-                     "This staging endpoint accepts test-mode events only"):
+    for required in ("STAGING_APPS_SCRIPT_URL", "GCASH_NUMBER", "GCASH_ACCOUNT_NAME",
+                     "GCASH_QR_IMAGE_URL", "manual-gcash", "checkAppsScriptBackend",
+                     "livePayments: false"):
         if required not in staging_text:
-            errors.append(f"Isolated staging Worker is missing {required}.")
+            errors.append(f"Manual GCash staging Worker is missing {required}.")
+    if "PAYMONGO" in staging_text or "paymongo" in staging_text.lower():
+        errors.append("Manual GCash staging Worker must not retain PayMongo endpoints or configuration.")
     if "jueh-tailoring-portal.crissahnwarl.workers.dev" in staging_text or "ahnwars.github.io" in staging_text:
         errors.append("Staging Worker must not call or authorize the production site.")
-    if "livePayments: false" not in staging_text:
-        errors.append("Staging Worker must explicitly report that live payments are disabled.")
+    if '["/css/panel.css", "css/panel.css"]' not in staging_text:
+        errors.append("Staging Worker is missing the customer panel stylesheet route.")
+
+if staging_setup.exists():
+    setup_text = staging_setup.read_text(encoding="utf-8")
+    for required in ("PaymentReceipts.gs", "GCASH_NUMBER", "GCASH_QR_IMAGE_URL",
+                     "PaymentSubmissions", "Pending Verification",
+                     "screenshot is not proof"):
+        if required not in setup_text:
+            errors.append(f"Manual GCash staging setup instructions are missing {required}.")
 
 if errors:
     print("Release QA failed:")
