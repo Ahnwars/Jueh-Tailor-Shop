@@ -479,3 +479,160 @@ function queuePaymentReceiptSubmittedEmail_(record) {
     html
   );
 }
+
+
+/**
+ * Adds a simple spreadsheet workflow for the shop.
+ *
+ * Staff first open the receipt URL in the selected PaymentSubmissions row and
+ * check the actual incoming GCash transaction in the shop's GCash account.
+ * Only then should they choose this menu item.
+ */
+function onOpen() {
+  SpreadsheetApp.getUi()
+    .createMenu('Jueh Payments')
+    .addItem('Record selected verified GCash receipt', 'recordSelectedGcashReceipt_')
+    .addToUi();
+}
+
+/**
+ * Records one selected receipt through the existing payment ledger and then
+ * runs the existing customer payment-verification notification flow.
+ *
+ * The screenshot alone is never treated as verification. The operator must
+ * separately confirm the matching incoming transaction in GCash.
+ */
+function recordSelectedGcashReceipt_() {
+  var ui = SpreadsheetApp.getUi();
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var activeSheet = ss.getActiveSheet();
+
+  if (!activeSheet || activeSheet.getName() !== PAYMENT_SUBMISSIONS_SHEET_) {
+    ui.alert('Open the PaymentSubmissions tab and select the receipt row first.');
+    return;
+  }
+
+  var selectedRow = activeSheet.getActiveRange()
+    ? activeSheet.getActiveRange().getRow() : 0;
+  if (selectedRow < 2) {
+    ui.alert('Select one customer receipt row, not the header.');
+    return;
+  }
+
+  var data = activeSheet.getDataRange().getValues();
+  var headers = (data[0] || []).map(function (value) { return String(value || '').trim(); });
+  var c = paymentSubmissionColumnMap_(headers);
+  var row = data[selectedRow - 1];
+  var orderId = String(row[c['OrderID']] || '').trim();
+  var submissionId = String(row[c['Submission ID']] || '').trim();
+  var status = String(row[c['Status']] || '').trim();
+  var amount = Number(row[c['Amount']]) || 0;
+  var reference = String(row[c['Reference']] || '').trim();
+
+  if (!orderId || !submissionId || amount <= 0 || !reference) {
+    ui.alert('The selected row is missing required receipt details.');
+    return;
+  }
+  if (status !== 'Pending Verification') {
+    ui.alert('This receipt is not pending. Current status: ' + (status || 'Unknown') + '.');
+    return;
+  }
+
+  var orderSheet = getOrdersSheet_();
+  var orderData = orderSheet.getDataRange().getValues();
+  var orderHeaders = (orderData[0] || []).map(function (value) { return String(value || '').trim(); });
+  var idCol = orderHeaders.indexOf('OrderID');
+  var totalCol = orderHeaders.indexOf('Agreed Total');
+  var paidCol = orderHeaders.indexOf('Amount Paid');
+  if (idCol < 0 || totalCol < 0 || paidCol < 0) {
+    ui.alert('The Orders sheet is missing payment columns.');
+    return;
+  }
+
+  var orderRow = null;
+  for (var i = 1; i < orderData.length; i++) {
+    if (String(orderData[i][idCol] || '').trim() === orderId) {
+      orderRow = orderData[i];
+      break;
+    }
+  }
+  if (!orderRow) {
+    ui.alert('The order linked to this receipt was not found.');
+    return;
+  }
+
+  var total = Number(orderRow[totalCol]) || 0;
+  var paid = Number(orderRow[paidCol]) || 0;
+  var balanceCents = Math.max(0, Math.round((total - paid) * 100));
+  var amountCents = Math.round(amount * 100);
+  if (total <= 0 || amountCents <= 0 || amountCents > balanceCents) {
+    ui.alert('The submitted amount no longer fits the order balance. Review the order manually.');
+    return;
+  }
+
+  var choice = ui.alert(
+    'Verify GCash transaction before recording',
+    'Order: ' + orderId + '\n' +
+    'Amount claimed: PHP ' + amount.toFixed(2) + '\n' +
+    'GCash reference: ' + reference + '\n\n' +
+    'Open the receipt file in this row and check the actual incoming transaction in the shop GCash account. A screenshot alone is not proof of payment.\n\n' +
+    'Have you independently confirmed that the matching funds were received?',
+    ui.ButtonSet.YES_NO
+  );
+  if (choice !== ui.Button.YES) return;
+
+  var workerSecret = getSecret_('PORTAL_WORKER_SECRET');
+  if (workerSecret.length < 24) {
+    ui.alert('The staging PORTAL_WORKER_SECRET Script Property is missing. No payment was recorded.');
+    return;
+  }
+
+  var trustedContext = {
+    portalWorkerSecret: workerSecret,
+    portalRole: 'owner'
+  };
+  var paymentResult = handleRequest_(Object.assign({}, trustedContext, {
+    action: 'recordPayment',
+    orderId: orderId,
+    total: String(total),
+    amount: String(amount),
+    method: 'GCash',
+    reference: reference,
+    paymentSubmissionId: submissionId
+  }), 'POST');
+
+  if (!paymentResult || paymentResult.status !== 'ok') {
+    ui.alert(
+      'Payment was not recorded',
+      String(paymentResult && paymentResult.message || 'The payment could not be recorded. Check the order and PaymentHistory before retrying.'),
+      ui.ButtonSet.OK
+    );
+    return;
+  }
+
+  var verificationResult = handleRequest_(Object.assign({}, trustedContext, {
+    action: 'markPaymentVerified',
+    orderId: orderId
+  }), 'POST');
+
+  if (!verificationResult || verificationResult.status !== 'ok') {
+    ui.alert(
+      'Payment recorded; verification needs attention',
+      'The GCash transaction was added to PaymentHistory and the order balance was updated. However, the customer verification/notice step did not complete: ' +
+        String(verificationResult && verificationResult.message || 'Unknown verification error') +
+        '. Do not record this receipt a second time. Review the order before proceeding.',
+      ui.ButtonSet.OK
+    );
+    return;
+  }
+
+  ui.alert(
+    'Payment recorded and verified',
+    'Order: ' + orderId + '\n' +
+    'Recorded: PHP ' + Number(paymentResult.paid || amount).toFixed(2) + '\n' +
+    'Remaining balance: PHP ' + Number(paymentResult.balance || 0).toFixed(2) + '\n' +
+    'Payment status: ' + String(paymentResult.paymentStatus || 'Updated') + '\n\n' +
+    'The receipt submission is now marked Recorded.',
+    ui.ButtonSet.OK
+  );
+}
