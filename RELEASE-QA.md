@@ -7,7 +7,7 @@ The `Release QA` GitHub Actions workflow runs on pushes to `main` and `b`, and o
 It checks:
 - JavaScript and Apps Script syntax with Node.js.
 - Duplicate HTML IDs and missing local `href` / `src` targets.
-- Presence of the configured Apps Script endpoint and the payment-verification action in both frontend and backend.
+- Presence of the configured Apps Script endpoint, customer GCash receipt-submission action, and payment-verification action in frontend and backend.
 - Presence of the email-queue trigger installer and protection against the known subject-sanitizer regression.
 - Payment-recording email wiring for partial payments and paid-in-full receipts.
 - Owner-confirmed deadline handling, customer lookup display, and deadline email wiring.
@@ -40,6 +40,18 @@ These checks are source-level checks. They do not call the live Apps Script serv
 - [ ] Confirm repeated notification events are deduplicated and recipient throttling defers rather than discards excess emails.
 - [ ] Verify the customer lookup shows PAYMENT VERIFIED separately from Paid / Partially Paid.
 - [ ] Confirm only one customer payment-verification notice is queued/sent.
+
+## Manual GCash receipt checks
+
+- [ ] The tracking page displays the configured shop GCash number and/or QR only for an accepted order with a confirmed quotation and remaining balance.
+- [ ] A customer can submit a valid amount, GCash reference number and JPG/PNG/WEBP screenshot.
+- [ ] Wrong Order ID/contact, unaccepted order, no quotation, over-balance amount, invalid reference, unsupported image type and oversized image are rejected.
+- [ ] Receipt screenshots are saved in the private Drive receipts folder; the PaymentSubmissions row starts as Pending Verification.
+- [ ] Submitting a screenshot does not update Amount Paid, Payment Status or PaymentHistory.
+- [ ] Retrying the same request does not create a duplicate submission; reusing its request ID with changed amount/reference is rejected.
+- [ ] The owner can open the private receipt, check the actual incoming GCash transaction, then record the selected row through the Jueh Payments spreadsheet menu.
+- [ ] Only after owner confirmation do Orders, PaymentHistory and Payment Verified change; customer lookup shows the new balance and verification status.
+- [ ] A duplicate menu attempt cannot record the same pending submission twice.
 
 ## Owner workflow — manual sign-off required
 
@@ -76,7 +88,7 @@ These checks are source-level checks. They do not call the live Apps Script serv
 ## Release gates
 
 - The source QA workflow must pass on the exact pull-request head.
-- The Apps Script project behind the configured Web App URL must contain the matching `Code.gs`, `Messaging.gs`, and `EmailNotifications.gs`, then be deployed as a new Web App version.
+- The staging Apps Script project behind the configured Web App URL must contain the matching `Code.gs`, `Messaging.gs`, `EmailNotifications.gs`, and `PaymentReceipts.gs`, then be deployed as a new Web App version.
 - A live order, payment reconciliation, payment verification, customer lookup and notification cycle must pass using controlled test data.
 - The EmailQueue must show the test email as Sent; that status means MailApp accepted the send request, not that the customer read it or that it avoided spam filtering.
 - SMS provider acceptance does not prove delivery to the customer's handset.
