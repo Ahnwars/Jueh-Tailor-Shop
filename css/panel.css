@@ -1497,3 +1497,131 @@ main { padding: clamp(28px, 5vw, 58px) 0 84px; }
   .owner-visitor-metric span { font-size: 9px; }
   .owner-visit-row { align-items: flex-start; }
 }
+
+
+/* Manual GCash transfer and customer receipt submission. */
+.gcash-payment-panel {
+  margin-top: 18px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  background: var(--field, var(--surface));
+}
+.gcash-payment-panel h4 {
+  margin: 0 0 12px;
+  color: var(--text);
+  font: 400 21px var(--font-head);
+}
+.gcash-payment-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  align-items: start;
+  gap: 14px;
+}
+.gcash-qr-wrap,
+.gcash-number-wrap {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.gcash-qr-wrap img {
+  width: min(100%, 260px);
+  max-height: 300px;
+  margin: 0 auto 10px;
+  object-fit: contain;
+  background: #fff;
+}
+.gcash-qr-wrap p,
+.gcash-number-wrap .label,
+.gcash-account-name {
+  color: var(--muted);
+  font-size: 12px;
+}
+.gcash-number-wrap strong {
+  display: block;
+  margin: 5px 0 12px;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font: 600 19px var(--font-mono);
+}
+.gcash-number-wrap .btn-line {
+  min-height: 38px;
+  padding: 8px 12px;
+}
+.gcash-account-name {
+  grid-column: 1 / -1;
+  margin-top: 2px;
+}
+.gcash-safety-note {
+  margin: 14px 0 18px;
+  padding: 12px;
+  border-left: 2px solid var(--amber);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.payment-receipt-form {
+  display: grid;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.payment-receipt-form h4 {
+  margin-bottom: 2px;
+}
+.payment-receipt-form .field {
+  margin: 0;
+}
+.payment-receipt-form input[type="number"],
+.payment-receipt-form input[type="text"],
+.payment-receipt-form input[type="file"] {
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background: var(--surface);
+  color: var(--text);
+  font: 13px var(--font-body);
+}
+.payment-receipt-form small {
+  display: block;
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.payment-receipt-feedback,
+.payment-submission-status {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.payment-submission-item {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.payment-submission-item strong {
+  display: block;
+  color: var(--text);
+  font-size: 13px;
+}
+.payment-submission-item p {
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.gcash-not-configured {
+  margin-top: 14px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+@media (max-width: 520px) {
+  .gcash-payment-panel { padding: 14px; }
+  .gcash-payment-details { grid-template-columns: 1fr; }
+  .gcash-qr-wrap img { width: min(100%, 240px); }
+}
