@@ -30,6 +30,8 @@ Create a fourth Apps Script file named `PaymentReceipts.gs` and copy:
 
 Keep the files separate. This payment update adds a `PaymentSubmissions` sheet automatically when the customer flow first uses it. Existing orders and payment history are not cleared.
 
+After adding the files, select `initializeManualGcashReceipts` in the Apps Script editor and click **Run** once. Authorize the requested Google Drive and Sheets access. This creates the `PaymentSubmissions` tab and private receipt folder before customers submit screenshots.
+
 ## 3. Apps Script Script Properties
 
 In **Project Settings → Script Properties**, keep or add:
