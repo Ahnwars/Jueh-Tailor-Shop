@@ -298,12 +298,13 @@ function createPayMongoCheckout_(p) {
     if (balanceCents > 10000000) return errorOut_('The online GCash or Maya payment limit is PHP 100,000 per transaction. Contact the shop to arrange another payment method.');
 
     var secretKey = getSecret_('PAYMONGO_SECRET_KEY');
-    if (!/^sk_(test|live)_[A-Za-z0-9_]+$/.test(secretKey)) {
-      return errorOut_('Online checkout is not configured yet. Please contact the shop.');
+    // This isolated branch is test-only. Never allow a live key here, even
+    // when someone mistakenly enables a live-mode property.
+    if (!/^sk_test_[A-Za-z0-9_]+$/.test(secretKey)) {
+      return errorOut_('Staging accepts test-mode payments only. Configure a PayMongo test secret key.');
     }
-    if (secretKey.indexOf('sk_live_') === 0 &&
-        getSecret_('PAYMONGO_LIVE_ENABLED').toUpperCase() !== 'TRUE') {
-      return errorOut_('Live payments are disabled while the shop is testing online checkout.');
+    if (getSecret_('PAYMONGO_LIVE_ENABLED').toUpperCase() === 'TRUE') {
+      return errorOut_('Live payments are prohibited in the isolated staging environment.');
     }
 
     var onlineSheet = getOnlinePaymentsSheet_();
@@ -469,10 +470,14 @@ function processPayMongoWebhook_(p) {
   var liveMode = root.livemode;
   if (liveMode == null) liveMode = rootAttributes.livemode;
   var secretKey = getSecret_('PAYMONGO_SECRET_KEY');
-  if (!secretKey) return errorOut_('The payment provider is not configured.');
-  var keyIsLive = secretKey.indexOf('sk_live_') === 0;
-  if (liveMode != null && Boolean(liveMode) !== keyIsLive) {
-    return errorOut_('The payment event mode does not match the configured payment key.');
+  if (!/^sk_test_[A-Za-z0-9_]+$/.test(secretKey)) {
+    return errorOut_('Staging is configured for test-mode payments only.');
+  }
+  if (getSecret_('PAYMONGO_LIVE_ENABLED').toUpperCase() === 'TRUE') {
+    return errorOut_('Live payments are prohibited in the isolated staging environment.');
+  }
+  if (liveMode !== false && String(liveMode).toLowerCase() !== 'false') {
+    return errorOut_('Live or unspecified payment events are not accepted in staging.');
   }
 
   var source = paidAttributes.source || {};
