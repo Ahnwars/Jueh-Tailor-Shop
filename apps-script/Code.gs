@@ -918,6 +918,9 @@ function handleRequest_(p, method) {
   if (action === 'getSiteStatus') return jsonOut_({ status: 'ok', open: siteIsOpen_() });
   if (method !== 'POST') return errorOut_('This action requires POST.');
 
+  // Read-only staging probe; it does not expose customer or receipt data.
+  if (action === 'getManualGcashStatus') return getManualGcashStatus_();
+
   // Email-code login is available only to the trusted Cloudflare Worker.
   if (action === 'portalRequestLoginCode') return requestPortalLoginCode_(p);
   if (action === 'portalVerifyLoginCode') return verifyPortalLoginCode_(p);
