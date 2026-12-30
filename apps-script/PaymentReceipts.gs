@@ -234,13 +234,27 @@ function submitPaymentReceipt_(p) {
       return errorOut_('The amount is higher than the remaining balance of PHP ' + (balanceCents / 100).toFixed(2) + '.');
     }
 
-    // Do not accept the same GCash reference twice for the same order.
+    // GCash reference numbers identify a transaction. Do not allow a reference
+    // already submitted against another order to be reused.
+    var pendingAmountCents = 0;
     for (var di = 1; di < rows.length; di++) {
-      if (String(rows[di][c['OrderID']] || '') === orderId &&
-          String(rows[di][c['Reference']] || '').toLowerCase() === reference.toLowerCase() &&
-          String(rows[di][c['Status']] || '').toLowerCase() !== 'rejected') {
-        return errorOut_('That GCash reference has already been submitted for this order.');
+      var existingStatus = String(rows[di][c['Status']] || '').toLowerCase();
+      var existingReference = String(rows[di][c['Reference']] || '').trim().toLowerCase();
+      var existingOrderId = String(rows[di][c['OrderID']] || '').trim();
+
+      if (existingReference === reference.toLowerCase() && existingStatus !== 'rejected') {
+        return errorOut_('That GCash reference has already been submitted. Check your transaction details or contact the shop.');
       }
+      if (existingOrderId === orderId && existingStatus === 'pending verification') {
+        pendingAmountCents += Math.round((Number(rows[di][c['Amount']]) || 0) * 100);
+      }
+    }
+    if (pendingAmountCents + amountCents > balanceCents) {
+      return errorOut_('This order already has pending receipts. The combined pending amounts cannot exceed the current remaining balance. Contact the shop if a correction is needed.');
+    }
+
+    if (!publicRequestCooldown_('payment_receipt_submission', orderId + '|' + contact, 30)) {
+      return errorOut_('A receipt for this order was submitted recently. Refresh the order and check its receipt status before sending another.');
     }
 
     var bytes;
