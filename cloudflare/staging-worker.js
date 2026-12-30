@@ -125,11 +125,11 @@ async function serveAsset(path, env) {
     let publicUrl = "";
     try { publicUrl = stagingAppsScriptUrl(env); } catch (error) {}
     const payment = gcashSettings(env);
-    const config = "window.JT_STAGING_APPS_SCRIPT_URL = " + JSON.stringify(publicUrl) + ";\\n" +
-      "window.JT_GCASH_NUMBER = " + JSON.stringify(payment.number) + ";\\n" +
-      "window.JT_GCASH_ACCOUNT_NAME = " + JSON.stringify(payment.accountName) + ";\\n" +
-      "window.JT_GCASH_QR_IMAGE_URL = " + JSON.stringify(payment.qrImageUrl) + ";\\n" +
-      "window.JT_GCASH_CONFIGURED = " + JSON.stringify(Boolean(payment.number || payment.qrImageUrl)) + ";\\n";
+    const config = "window.JT_STAGING_APPS_SCRIPT_URL = " + JSON.stringify(publicUrl) + ";\n" +
+      "window.JT_GCASH_NUMBER = " + JSON.stringify(payment.number) + ";\n" +
+      "window.JT_GCASH_ACCOUNT_NAME = " + JSON.stringify(payment.accountName) + ";\n" +
+      "window.JT_GCASH_QR_IMAGE_URL = " + JSON.stringify(payment.qrImageUrl) + ";\n" +
+      "window.JT_GCASH_CONFIGURED = " + JSON.stringify(Boolean(payment.number || payment.qrImageUrl)) + ";\n";
     return text(config, CONTENT_TYPES.js);
   }
   const file = PUBLIC_ASSETS.get(path);
