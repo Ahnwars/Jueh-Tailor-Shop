@@ -356,6 +356,27 @@ function validatePaymentSubmissionForRecording_(submissionId, orderId, amountCen
     if (String(data[i][c['Status']] || '') !== 'Pending Verification') {
       return { ok: false, message: 'This customer receipt is no longer pending. Refresh the order before recording it.' };
     }
+
+    // If a prior attempt wrote PaymentHistory but did not finish the order
+    // update, stop instead of appending the same transaction a second time.
+    var history = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(PAYMENT_SHEET);
+    if (history && history.getLastRow() >= 2) {
+      var historyRows = history.getDataRange().getValues();
+      for (var hi = 1; hi < historyRows.length; hi++) {
+        var historyOrderId = String(historyRows[hi][1] || '').trim();
+        var historyAmountCents = Math.round((Number(historyRows[hi][2]) || 0) * 100);
+        var historyMethod = String(historyRows[hi][3] || '').trim();
+        var historyReference = String(historyRows[hi][4] || '').trim();
+        if (historyOrderId === orderId && historyAmountCents === amountCents &&
+            historyMethod === method && historyReference === reference) {
+          return {
+            ok: false,
+            message: 'A matching transaction already exists in PaymentHistory. Check Orders and PaymentHistory before retrying so the payment is not recorded twice.'
+          };
+        }
+      }
+    }
+
     if (Math.round((Number(data[i][c['Amount']]) || 0) * 100) !== amountCents) {
       return { ok: false, message: 'The amount does not match the customer-submitted receipt.' };
     }
