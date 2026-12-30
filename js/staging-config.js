@@ -1,4 +1,7 @@
 // Cloudflare's staging Worker replaces this file with runtime configuration.
-// This safe fallback is used only by local/static previews.
+// Safe fallback for local/static previews. No payment details are hard-coded here.
 window.JT_STAGING_APPS_SCRIPT_URL = '';
-window.JT_PAYMENT_API_URL = '/api/payments/create-checkout';
+window.JT_GCASH_NUMBER = '';
+window.JT_GCASH_ACCOUNT_NAME = '';
+window.JT_GCASH_QR_IMAGE_URL = '';
+window.JT_GCASH_CONFIGURED = false;
