@@ -55,24 +55,27 @@ INSTALL
 5. Create or replace the separate EmailNotifications file with EmailNotifications.gs.
 6. Create a separate PaymentReceipts.gs file and paste the matching repository file.
    Keep all four script files separate.
-7. Preserve existing Script Properties, especially OWNER_PASSCODE,
+7. Choose initializeManualGcashReceipts in the function selector and click Run.
+   Authorize Google Drive/Sheets access. This creates the PaymentSubmissions sheet
+   and private receipt folder before customers begin submitting screenshots.
+8. Preserve existing Script Properties, especially OWNER_PASSCODE,
    ADMIN_PASSCODE, TEXTBEE_API_KEY and TEXTBEE_DEVICE_ID. Add OWNER_NOTIFY_EMAIL
    with the shop owner's email address. If omitted, the script owner's effective
    email may be used when Google makes it available.
-8. Save, choose installEmailNotificationTrigger from the function selector,
+9. Save, choose installEmailNotificationTrigger from the function selector,
    and click Run. Complete Google's authorization prompt. This creates or checks
    the EmailQueue sheet and installs one one-minute time-driven trigger.
-9. Choose queueTestEmailNotification and click Run. Check the configured owner
+10. Choose queueTestEmailNotification and click Run. Check the configured owner
    inbox (including Spam) and the EmailQueue tab for a Sent row.
-10. If TextBee is enabled, confirm the API key/device settings and run a
+11. If TextBee is enabled, confirm the API key/device settings and run a
    controlled SMS test before relying on customer SMS notices.
-11. Deploy > Manage deployments > Edit the Web App > New version > Deploy.
+12. Deploy > Manage deployments > Edit the Web App > New version > Deploy.
     For staging, keep the new Web App URL in Cloudflare's STAGING_APPS_SCRIPT_URL
     runtime variable. Do not replace the production endpoint.
-12. Run a controlled test order. Confirm the Orders row, design file, tracking
+13. Run a controlled test order. Confirm the Orders row, design file, tracking
     lookup, customer/owner email, customer messages, owner reply and status
     notifications.
-13. Test manual GCash with a dummy order. Submit a receipt screenshot, confirm
+14. Test manual GCash with a dummy order. Submit a receipt screenshot, confirm
     it appears as Pending Verification in PaymentSubmissions, and verify that
     Amount Paid and PaymentHistory do not change on upload. Check the actual
     incoming GCash transaction, then select the row and use Jueh Payments >
