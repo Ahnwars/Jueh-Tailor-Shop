@@ -79,216 +79,37 @@ function stagingAppsScriptUrl(env) {
   return url.toString();
 }
 
-async function callStagingAppsScript(env, payload) {
-  const secret = String(env.PORTAL_WORKER_SECRET || "");
-  if (secret.length < 24) throw new Error("Staging worker secret is not configured.");
-  const body = new URLSearchParams();
-  body.set("payload", JSON.stringify(Object.assign({}, payload, {
-    portalWorkerSecret: secret
-  })));
-  const response = await fetch(stagingAppsScriptUrl(env), {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
-    body: body.toString(),
-    redirect: "follow"
-  });
-  const raw = await response.text();
-  if (!response.ok) throw new Error("Staging Apps Script returned HTTP " + response.status + ".");
-  let result;
-  try { result = JSON.parse(raw); }
-  catch (error) { throw new Error("Staging Apps Script did not return JSON."); }
-  if (!result || typeof result !== "object") throw new Error("Invalid staging backend response.");
-  return result;
-}
-
-async function stagingTestKeyReady(env) {
+function safeGcashQrUrl(env) {
+  const raw = String(env.GCASH_QR_IMAGE_URL || "").trim();
+  if (!raw) return "";
   try {
-    const result = await callStagingAppsScript(env, { action: "getPayMongoTestConfig" });
-    return Boolean(result && result.status === "ok" && result.testModeReady === true);
+    const url = new URL(raw);
+    return url.protocol === "https:" ? url.toString() : "";
   } catch (error) {
-    return false;
+    return "";
   }
 }
 
-async function readJson(request, maxBytes) {
-  const raw = await request.text();
-  if (new TextEncoder().encode(raw).byteLength > (maxBytes || 3000)) {
-    throw new Error("Request is too large.");
-  }
-  const value = JSON.parse(raw || "{}");
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("Invalid request body.");
-  }
-  return value;
+function gcashSettings(env) {
+  return {
+    number: String(env.GCASH_NUMBER || "").trim().slice(0, 40),
+    accountName: String(env.GCASH_ACCOUNT_NAME || "").trim().slice(0, 100),
+    qrImageUrl: safeGcashQrUrl(env)
+  };
 }
 
-function constantTimeHexEquals(left, right) {
-  left = String(left || "").toLowerCase();
-  right = String(right || "").toLowerCase();
-  if (!left || left.length !== right.length) return false;
-  let mismatch = 0;
-  for (let i = 0; i < left.length; i++) {
-    mismatch |= left.charCodeAt(i) ^ right.charCodeAt(i);
-  }
-  return mismatch === 0;
-}
-
-async function verifyTestWebhookSignature(rawBody, header, secret) {
-  const parts = {};
-  String(header || "").split(",").forEach((part) => {
-    const index = part.indexOf("=");
-    if (index > 0) parts[part.slice(0, index).trim()] = part.slice(index + 1).trim();
-  });
-  const timestamp = String(parts.t || "");
-  const supplied = String(parts.te || "");
-  if (!/^[0-9]{9,12}$/.test(timestamp) || !/^[0-9a-f]{64}$/i.test(supplied)) return false;
-
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"]
-  );
-  const signature = await crypto.subtle.sign(
-    "HMAC",
-    key,
-    new TextEncoder().encode(timestamp + "." + rawBody)
-  );
-  const expected = Array.from(new Uint8Array(signature))
-    .map((value) => value.toString(16).padStart(2, "0"))
-    .join("");
-  return constantTimeHexEquals(expected, supplied);
-}
-
-async function createTestCheckout(request, env) {
-  const origin = request.headers.get("Origin") || "";
-  if (origin !== new URL(request.url).origin) {
-    return json({ status: "error", message: "Request origin rejected." }, 403);
-  }
-  if (!(request.headers.get("Content-Type") || "").toLowerCase().includes("application/json")) {
-    return json({ status: "error", message: "Invalid payment request." }, 415);
-  }
-  let body;
-  try { body = await readJson(request, 3000); }
-  catch (error) { return json({ status: "error", message: "Invalid payment request." }, 400); }
-
-  const orderId = String(body.orderId || "").trim();
-  const contact = String(body.contact || "").trim();
-  if (!orderId || orderId.length > 80 || !contact || contact.length > 150) {
-    return json({ status: "error", message: "Enter the Order ID and original contact details." }, 400);
-  }
-
-  try {
-    const result = await callStagingAppsScript(env, {
-      action: "createOnlineCheckout",
-      orderId: orderId,
-      contact: contact
-    });
-    if (!result || result.status !== "ok") {
-      return json({
-        status: "error",
-        message: String(result && result.message || "Staging checkout could not be started.")
-      }, 400);
-    }
-    const checkout = new URL(String(result.checkoutUrl || ""));
-    if (checkout.protocol !== "https:" || checkout.hostname !== "checkout.paymongo.com") {
-      return json({ status: "error", message: "The payment provider returned an invalid checkout link." }, 502);
-    }
-    return json({
-      status: "ok",
-      checkoutUrl: checkout.toString(),
-      amount: Number(result.amount) || 0,
-      reused: Boolean(result.reused),
-      mode: "test"
-    }, 200);
-  } catch (error) {
-    return json({
-      status: "error",
-      message: "The isolated payment backend is not configured or is temporarily unavailable."
-    }, 503);
-  }
-}
-
-async function receiveTestWebhook(request, env) {
-  let rawBody;
-  try {
-    rawBody = await request.text();
-    if (new TextEncoder().encode(rawBody).byteLength > 1000000) {
-      return json({ status: "error", message: "Webhook payload is too large." }, 413);
-    }
-  } catch (error) {
-    return json({ status: "error", message: "Invalid webhook payload." }, 400);
-  }
-
-  // Verify the exact raw request body before parsing or acting on the event.
-  const secret = String(env.PAYMONGO_TEST_WEBHOOK_SECRET || "");
-  if (secret.length < 20) {
-    return json({ status: "error", message: "Test webhook verification is not configured." }, 503);
-  }
-
-  let verified = false;
-  try {
-    verified = await verifyTestWebhookSignature(
-      rawBody,
-      request.headers.get("Paymongo-Signature") || "",
-      secret
-    );
-  } catch (error) {
-    verified = false;
-  }
-  if (!verified) {
-    return json({ status: "error", message: "Webhook signature verification failed." }, 401);
-  }
-
-  let event;
-  try { event = JSON.parse(rawBody); }
-  catch (error) { return json({ status: "error", message: "Invalid webhook payload." }, 400); }
-
-  const root = event && event.data ? event.data : {};
-  const attributes = root.attributes || {};
-  const eventMode = root.livemode != null ? root.livemode :
-    (attributes.livemode != null ? attributes.livemode : event.livemode);
-  if (eventMode !== false && String(eventMode).toLowerCase() !== "false") {
-    return json({ status: "error", message: "This staging endpoint accepts test-mode events only." }, 403);
-  }
-
-  const eventType = String(attributes.type || root.type || event.type || "");
-  if (eventType !== "checkout_session.payment.paid") {
-    return json({ status: "ok", ignored: true }, 200);
-  }
-
-  try {
-    const result = await callStagingAppsScript(env, {
-      action: "processPayMongoWebhook",
-      event: event
-    });
-    if (!result || result.status !== "ok") {
-      return json({ status: "error", message: "Test payment could not be reconciled." }, 500);
-    }
-    return json({
-      status: "ok",
-      processed: Boolean(result.recorded),
-      duplicate: Boolean(result.duplicate),
-      mode: "test"
-    }, 200);
-  } catch (error) {
-    return json({ status: "error", message: "Test payment could not be reconciled." }, 500);
-  }
-}
 async function serveAsset(path, env) {
   if (path === "/js/staging-config.js") {
     let publicUrl = "";
     try { publicUrl = stagingAppsScriptUrl(env); } catch (error) {}
-    const backendReady = Boolean(publicUrl && String(env.PORTAL_WORKER_SECRET || "").length >= 24);
-    const webhookReady = String(env.PAYMONGO_TEST_WEBHOOK_SECRET || "").length >= 20;
-    const testKeyReady = backendReady && webhookReady && await stagingTestKeyReady(env);
-    const config = "window.JT_STAGING_APPS_SCRIPT_URL = " + JSON.stringify(publicUrl) + ";\n" +
-      "window.JT_PAYMENT_API_URL = new URL('/api/payments/create-checkout', window.location.origin).toString();\n" +
-      "window.JT_ONLINE_PAYMENTS_ENABLED = " + JSON.stringify(testKeyReady) + ";\n";
+    const payment = gcashSettings(env);
+    const config = "window.JT_STAGING_APPS_SCRIPT_URL = " + JSON.stringify(publicUrl) + ";\\n" +
+      "window.JT_GCASH_NUMBER = " + JSON.stringify(payment.number) + ";\\n" +
+      "window.JT_GCASH_ACCOUNT_NAME = " + JSON.stringify(payment.accountName) + ";\\n" +
+      "window.JT_GCASH_QR_IMAGE_URL = " + JSON.stringify(payment.qrImageUrl) + ";\\n" +
+      "window.JT_GCASH_CONFIGURED = " + JSON.stringify(Boolean(payment.number || payment.qrImageUrl)) + ";\\n";
     return text(config, CONTENT_TYPES.js);
   }
-
   const file = PUBLIC_ASSETS.get(path);
   if (!file) return text("Not found", "text/plain; charset=utf-8", 404);
   const upstream = await fetch(REPOSITORY_BASE + file, {
@@ -315,37 +136,18 @@ export default {
     if (request.method === "GET" && path === "/api/health") {
       let backendConfigured = false;
       try { stagingAppsScriptUrl(env); backendConfigured = true; } catch (error) {}
+      const payment = gcashSettings(env);
       return json({
         status: "ok",
         environment: "staging",
-        paymentMode: "test-only",
-        backendConfigured: backendConfigured && String(env.PORTAL_WORKER_SECRET || "").length >= 24,
-        webhookConfigured: String(env.PAYMONGO_TEST_WEBHOOK_SECRET || "").length >= 20,
-        testKeyConfigured: backendConfigured &&
-          String(env.PORTAL_WORKER_SECRET || "").length >= 24 &&
-          String(env.PAYMONGO_TEST_WEBHOOK_SECRET || "").length >= 20
-            ? await stagingTestKeyReady(env)
-            : false,
+        paymentMode: "manual-gcash",
+        backendConfigured: backendConfigured,
+        gcashConfigured: Boolean(payment.number || payment.qrImageUrl),
+        gcashNumberConfigured: Boolean(payment.number),
+        gcashQrConfigured: Boolean(payment.qrImageUrl),
         livePayments: false
       }, 200);
     }
-
-    if (request.method === "OPTIONS" && path === "/api/payments/create-checkout") {
-      return new Response(null, {
-        status: 204,
-        headers: {
-          "Allow": "POST, OPTIONS",
-          "Cache-Control": "no-store"
-        }
-      });
-    }
-    if (request.method === "POST" && path === "/api/payments/create-checkout") {
-      return await createTestCheckout(request, env);
-    }
-    if (request.method === "POST" && path === "/api/payments/webhook") {
-      return await receiveTestWebhook(request, env);
-    }
-
     if (request.method === "GET") {
       return await serveAsset(path, env);
     }
