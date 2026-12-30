@@ -1,13 +1,13 @@
 /**
- * Jueh Tailoring isolated payment-staging site.
+ * Jueh Tailoring isolated manual-GCash staging site.
  *
- * This Worker is deliberately separate from the production portal.
- * Required staging-only bindings:
- *   STAGING_APPS_SCRIPT_URL       public staging Apps Script /exec URL
- *   PORTAL_WORKER_SECRET          secret shared only with staging Apps Script
- *   PAYMONGO_TEST_WEBHOOK_SECRET  test-mode webhook signing secret
+ * Public payment details are runtime variables:
+ *   STAGING_APPS_SCRIPT_URL
+ *   GCASH_NUMBER
+ *   GCASH_ACCOUNT_NAME
+ *   GCASH_QR_IMAGE_URL
  *
- * Never bind the production Apps Script URL or production credentials here.
+ * Never bind the production Apps Script URL or production payment details here.
  */
 const REPOSITORY_BASE =
   "https://raw.githubusercontent.com/Ahnwars/Jueh-Tailor-Shop/payment-staging/";
@@ -98,6 +98,28 @@ function gcashSettings(env) {
   };
 }
 
+async function checkAppsScriptBackend(env) {
+  let endpoint;
+  try { endpoint = stagingAppsScriptUrl(env); }
+  catch (error) { return false; }
+
+  try {
+    const payload = new URLSearchParams();
+    payload.set("payload", JSON.stringify({ action: "getSiteStatus" }));
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+      body: payload.toString(),
+      redirect: "follow"
+    });
+    if (!response.ok) return false;
+    const result = await response.json();
+    return Boolean(result && result.status === "ok" && typeof result.open === "boolean");
+  } catch (error) {
+    return false;
+  }
+}
+
 async function serveAsset(path, env) {
   if (path === "/js/staging-config.js") {
     let publicUrl = "";
@@ -134,8 +156,7 @@ export default {
     const path = url.pathname;
 
     if (request.method === "GET" && path === "/api/health") {
-      let backendConfigured = false;
-      try { stagingAppsScriptUrl(env); backendConfigured = true; } catch (error) {}
+      const backendConfigured = await checkAppsScriptBackend(env);
       const payment = gcashSettings(env);
       return json({
         status: "ok",
