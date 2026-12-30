@@ -674,6 +674,47 @@ function recordSelectedGcashReceipt_() {
 
 
 /**
+ * Public, read-only readiness probe for the staging Worker.
+ * It never creates sheets/folders or exposes customer, receipt or Drive data.
+ */
+function getManualGcashStatus_() {
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = ss ? ss.getSheetByName(PAYMENT_SUBMISSIONS_SHEET_) : null;
+    var sheetReady = false;
+
+    if (sheet && sheet.getLastRow() >= 1 && sheet.getLastColumn() >= 1) {
+      var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn())
+        .getDisplayValues()[0]
+        .map(function (value) { return String(value || '').trim(); });
+      sheetReady = PAYMENT_SUBMISSION_HEADERS_.every(function (header) {
+        return headers.indexOf(header) !== -1;
+      });
+    }
+
+    var folders = DriveApp.getFoldersByName(PAYMENT_RECEIPTS_FOLDER_);
+    var folder = folders.hasNext() ? folders.next() : null;
+    var folderReady = Boolean(folder);
+    var folderPrivate = Boolean(
+      folder && folder.getSharingAccess() === DriveApp.Access.PRIVATE
+    );
+
+    return jsonOut_({
+      status: 'ok',
+      paymentMode: 'manual-gcash',
+      manualGcashCodeInstalled: true,
+      receiptSheetReady: sheetReady,
+      receiptFolderReady: folderReady,
+      receiptFolderPrivate: folderPrivate,
+      manualGcashReady: Boolean(sheetReady && folderPrivate)
+    });
+  } catch (err) {
+    Logger.log('Manual GCash readiness check failed: ' + (err && err.message ? err.message : err));
+    return errorOut_('Manual GCash receipt storage is not initialized.');
+  }
+}
+
+/**
  * Run once from the Apps Script editor after adding PaymentReceipts.gs.
  * Creates the visible PaymentSubmissions tab and private receipt folder, and
  * prompts the project owner to authorize the Drive access used by customer uploads.
