@@ -21,11 +21,24 @@ document.addEventListener('DOMContentLoaded', function () {
   var noteBox      = document.getElementById('note-box');
   var noteText     = document.getElementById('note-text');
   var copyBtn      = document.getElementById('copy-btn');
-  var onlinePaymentActions = document.getElementById('online-payment-actions');
-  var payOnlineBtn = document.getElementById('pay-online-btn');
-  var onlinePaymentFeedback = document.getElementById('online-payment-feedback');
-  var paymentReturnStatus = document.getElementById('payment-return-status');
-  var paymentReturnKind = '';
+  var gcashPanel = document.getElementById('gcash-payment-panel');
+  var gcashQrWrap = document.getElementById('gcash-qr-wrap');
+  var gcashQrImage = document.getElementById('gcash-qr-image');
+  var gcashNumberWrap = document.getElementById('gcash-number-wrap');
+  var gcashNumber = document.getElementById('gcash-number');
+  var gcashAccountName = document.getElementById('gcash-account-name');
+  var gcashCopyButton = document.getElementById('copy-gcash-number');
+  var gcashNotConfigured = document.getElementById('gcash-not-configured');
+  var receiptForm = document.getElementById('payment-receipt-form');
+  var receiptAmount = document.getElementById('payment-receipt-amount');
+  var receiptReference = document.getElementById('payment-receipt-reference');
+  var receiptFile = document.getElementById('payment-receipt-file');
+  var receiptSubmitButton = document.getElementById('submit-payment-receipt');
+  var receiptFeedback = document.getElementById('payment-receipt-feedback');
+  var paymentSubmissionStatus = document.getElementById('payment-submission-status');
+  var receiptRequestId = '';
+  var latestBalanceCents = 0;
+  var latestOrderAccepted = false;
 
   var forgotToggle  = document.getElementById('forgot-toggle');
   var recoverCard   = document.getElementById('recover-card');
@@ -96,7 +109,6 @@ document.addEventListener('DOMContentLoaded', function () {
           detailRow('Ordered on', formatDate(res.order['Timestamp'])) +
           detailRow('Requested by', formatDay(res.order['Needed By'])) +
           detailRow('Confirmed deadline', res.order['Confirmed Deadline'] ? formatDay(res.order['Confirmed Deadline']) : 'Not yet confirmed');
-        updateCustomerPayment(res.order);
         if (res.order['Owner Note']) {
           noteBox.classList.remove('hidden');
           noteText.textContent = res.order['Owner Note'];
@@ -239,6 +251,36 @@ document.addEventListener('DOMContentLoaded', function () {
       });
   }
 
+  function renderPaymentSubmissionStatus(order) {
+    if (!paymentSubmissionStatus) return;
+    paymentSubmissionStatus.textContent = '';
+    var submissions = Array.isArray(order['Payment Submissions'])
+      ? order['Payment Submissions'] : [];
+    if (!submissions.length) return;
+
+    var latest = submissions[0];
+    var wrapper = document.createElement('div');
+    wrapper.className = 'payment-submission-item';
+    var heading = document.createElement('strong');
+    heading.textContent = latest.status === 'Pending Verification'
+      ? 'Receipt received — awaiting shop verification'
+      : latest.status === 'Recorded'
+        ? 'Receipt reviewed and payment recorded'
+        : 'Payment receipt update';
+    var detail = document.createElement('p');
+    detail.textContent = formatPaymentMoney(latest.amount) +
+      (latest.reference ? ' · GCash reference: ' + latest.reference : '') +
+      (latest.submittedAt ? ' · Submitted ' + formatDate(latest.submittedAt) : '');
+    wrapper.appendChild(heading);
+    wrapper.appendChild(detail);
+    if (latest.status === 'Pending Verification') {
+      var note = document.createElement('p');
+      note.textContent = 'Your order balance will only change after the shop checks its GCash transaction history and records the payment.';
+      wrapper.appendChild(note);
+    }
+    paymentSubmissionStatus.appendChild(wrapper);
+  }
+
   function updateCustomerPayment(order) {
     var stateBox = document.getElementById('payment-state');
     var stateTitle = document.getElementById('payment-state-title');
@@ -255,6 +297,8 @@ document.addEventListener('DOMContentLoaded', function () {
     var status = String(order['Payment Status'] || 'Unpaid');
     var isPaymentVerified = order['Payment Verified'] === true ||
       String(order['Payment Verified'] || '').toLowerCase() === 'true';
+    latestBalanceCents = balanceCents;
+    latestOrderAccepted = String(order['Status'] || '').trim() === 'Ongoing';
 
     if (verifiedBanner) {
       if (isPaymentVerified) {
@@ -302,22 +346,60 @@ document.addEventListener('DOMContentLoaded', function () {
           ' · Payment status: ' + status
         : 'The shop has not entered a confirmed quotation yet. No payment is due through this website.';
     }
-    if (onlinePaymentActions) {
-      var orderAccepted = String(order['Status'] || '').trim() === 'Ongoing';
-      if (window.JT_ONLINE_PAYMENTS_ENABLED === true && orderAccepted && totalCents > 0 && balanceCents > 0) {
-        onlinePaymentActions.classList.remove('hidden');
+
+    renderPaymentSubmissionStatus(order);
+
+    var hasBalanceToPay = latestOrderAccepted && totalCents > 0 && balanceCents > 0;
+    var configuredNumber = String(window.JT_GCASH_NUMBER || '').trim();
+    var configuredAccountName = String(window.JT_GCASH_ACCOUNT_NAME || '').trim();
+    var configuredQrUrl = String(window.JT_GCASH_QR_IMAGE_URL || '').trim();
+    var validQrUrl = '';
+    try {
+      var parsedQrUrl = new URL(configuredQrUrl, window.location.origin);
+      if (parsedQrUrl.protocol === 'https:') validQrUrl = parsedQrUrl.toString();
+    } catch (ignoreQr) {}
+
+    var gcashConfigured = Boolean(configuredNumber || validQrUrl);
+    if (gcashPanel) {
+      if (hasBalanceToPay && gcashConfigured) {
+        gcashPanel.classList.remove('hidden');
+        if (receiptForm) receiptForm.classList.remove('hidden');
       } else {
-        onlinePaymentActions.classList.add('hidden');
+        gcashPanel.classList.add('hidden');
+        if (receiptForm) receiptForm.classList.add('hidden');
       }
     }
-    if (paymentReturnStatus && paymentReturnKind === 'success') {
-      paymentReturnStatus.classList.remove('hidden');
-      paymentReturnStatus.textContent = balanceCents === 0
-        ? 'Payment confirmed. The updated balance is now shown above.'
-        : 'You returned from checkout. We are waiting for PayMongo to confirm the payment. Refresh in a moment if the balance has not changed. Do not pay again until you check the order status.';
+    if (gcashNotConfigured) {
+      gcashNotConfigured.classList.toggle('hidden', !hasBalanceToPay || gcashConfigured);
+    }
+    if (gcashNumberWrap && gcashNumber) {
+      gcashNumber.textContent = configuredNumber;
+      gcashNumberWrap.classList.toggle('hidden', !configuredNumber);
+    }
+    if (gcashQrWrap && gcashQrImage) {
+      if (validQrUrl) {
+        if (gcashQrImage.src !== validQrUrl) gcashQrImage.src = validQrUrl;
+        gcashQrWrap.classList.remove('hidden');
+      } else {
+        gcashQrImage.removeAttribute('src');
+        gcashQrWrap.classList.add('hidden');
+      }
+    }
+    if (gcashAccountName) {
+      gcashAccountName.textContent = configuredAccountName
+        ? 'Account name: ' + configuredAccountName : '';
+      gcashAccountName.classList.toggle('hidden', !configuredAccountName);
+    }
+    if (receiptAmount) {
+      receiptAmount.max = (balanceCents / 100).toFixed(2);
+      if (!receiptAmount.value || Number(receiptAmount.value) > balanceCents / 100) {
+        receiptAmount.value = balanceCents > 0 ? (balanceCents / 100).toFixed(2) : '';
+      }
+    }
+    if (receiptSubmitButton && !receiptSubmitButton.disabled) {
+      receiptSubmitButton.textContent = 'Submit payment receipt';
     }
   }
-
   /* ── main lookup ── */
 
   function runLookup() {
@@ -388,64 +470,152 @@ document.addEventListener('DOMContentLoaded', function () {
   }
 
 
-  function beginOnlinePayment() {
-    if (!lastOrderId || !lastContact || !payOnlineBtn) return;
-    if (payOnlineBtn.disabled) return;
-
-    payOnlineBtn.disabled = true;
-    payOnlineBtn.textContent = 'Preparing secure checkout…';
-    if (onlinePaymentFeedback) onlinePaymentFeedback.textContent = '';
-
-    try {
-      sessionStorage.setItem('jt_pending_lookup', JSON.stringify({
-        orderId: lastOrderId,
-        contact: lastContact
-      }));
-    } catch (storageError) {}
-
-    fetch(window.JT_PAYMENT_API_URL || '/api/payments/create-checkout', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ orderId: lastOrderId, contact: lastContact })
-    })
-      .then(function (response) {
-        return response.json().catch(function () {
-          return { status: 'error', message: 'The payment service returned an unreadable response.' };
-        }).then(function (data) {
-          return { ok: response.ok, data: data };
-        });
-      })
-      .then(function (result) {
-        var data = result.data || {};
-        if (!result.ok || data.status !== 'ok' || !data.checkoutUrl) {
-          throw new Error(data.message || 'Online checkout is not available right now.');
-        }
-        var checkoutUrl;
-        try { checkoutUrl = new URL(data.checkoutUrl); }
-        catch (urlError) { throw new Error('The payment provider returned an invalid checkout link.'); }
-        if (checkoutUrl.protocol !== 'https:' || checkoutUrl.hostname !== 'checkout.paymongo.com') {
-          throw new Error('The payment provider returned an unsafe checkout link.');
-        }
-        try {
-          sessionStorage.setItem('jt_pending_lookup', JSON.stringify({
-            orderId: lastOrderId,
-            contact: lastContact
-          }));
-        } catch (storageError) {}
-        window.location.assign(checkoutUrl.toString());
-      })
-      .catch(function (error) {
-        payOnlineBtn.disabled = false;
-        payOnlineBtn.textContent = 'Pay remaining balance with GCash or Maya';
-        if (onlinePaymentFeedback) {
-          onlinePaymentFeedback.textContent = error && error.message
-            ? error.message
-            : 'Could not start checkout. Please try again or contact the shop.';
-        }
-      });
+  function makeReceiptRequestId() {
+    if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+      return window.crypto.randomUUID().replace(/-/g, '');
+    }
+    return 'jt' + Date.now().toString(36) + Math.random().toString(36).slice(2) +
+      Math.random().toString(36).slice(2);
   }
 
-  if (payOnlineBtn) payOnlineBtn.addEventListener('click', beginOnlinePayment);
+  function copyText(value, feedbackNode, successText) {
+    if (!value) return;
+    function succeeded() {
+      if (feedbackNode) feedbackNode.textContent = successText || 'Copied.';
+    }
+    function fallback() {
+      var field = document.createElement('textarea');
+      field.value = value;
+      field.style.cssText = 'position:fixed;opacity:0';
+      document.body.appendChild(field);
+      field.select();
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (ignore) {}
+      document.body.removeChild(field);
+      if (ok) succeeded();
+      else if (feedbackNode) feedbackNode.textContent = 'Copy failed. Select the text manually.';
+    }
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(value).then(succeeded).catch(fallback);
+    } else {
+      fallback();
+    }
+  }
+
+  if (gcashCopyButton) {
+    gcashCopyButton.addEventListener('click', function () {
+      if (!gcashNumber) return;
+      copyText(gcashNumber.textContent.trim(), receiptFeedback, 'GCash number copied.');
+    });
+  }
+
+  if (receiptForm) {
+    receiptForm.addEventListener('submit', function (event) {
+      event.preventDefault();
+      if (!lastOrderId || !lastContact || !latestOrderAccepted) {
+        if (receiptFeedback) receiptFeedback.textContent = 'Check your order status again before submitting a receipt.';
+        return;
+      }
+      if (receiptSubmitButton && receiptSubmitButton.disabled) return;
+
+      var amount = Number(receiptAmount && receiptAmount.value);
+      var reference = String(receiptReference && receiptReference.value || '').trim();
+      var file = receiptFile && receiptFile.files ? receiptFile.files[0] : null;
+
+      if (!Number.isFinite(amount) || amount <= 0 ||
+          Math.round(amount * 100) > latestBalanceCents) {
+        if (receiptFeedback) receiptFeedback.textContent =
+          'Enter an amount up to the remaining balance of ' + formatPaymentMoney(latestBalanceCents / 100) + '.';
+        return;
+      }
+      if (reference.length < 4 || !/^[A-Za-z0-9 -]+$/.test(reference)) {
+        if (receiptFeedback) receiptFeedback.textContent = 'Enter the GCash reference number from your transaction details.';
+        if (receiptReference) receiptReference.focus();
+        return;
+      }
+      if (!file) {
+        if (receiptFeedback) receiptFeedback.textContent = 'Choose your GCash receipt screenshot.';
+        if (receiptFile) receiptFile.focus();
+        return;
+      }
+      var allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+      if (allowedTypes.indexOf(file.type) === -1) {
+        if (receiptFeedback) receiptFeedback.textContent = 'Upload a JPG, PNG, or WEBP screenshot.';
+        return;
+      }
+      if (file.size <= 0 || file.size > 4 * 1024 * 1024) {
+        if (receiptFeedback) receiptFeedback.textContent = 'The screenshot must be 4 MB or smaller.';
+        return;
+      }
+
+      if (!receiptRequestId) receiptRequestId = makeReceiptRequestId();
+      if (receiptSubmitButton) {
+        receiptSubmitButton.disabled = true;
+        receiptSubmitButton.textContent = 'Uploading receipt…';
+      }
+      if (receiptFeedback) receiptFeedback.textContent = 'Uploading your screenshot securely…';
+
+      var reader = new FileReader();
+      reader.onerror = function () {
+        if (receiptSubmitButton) {
+          receiptSubmitButton.disabled = false;
+          receiptSubmitButton.textContent = 'Submit payment receipt';
+        }
+        if (receiptFeedback) receiptFeedback.textContent = 'The screenshot could not be read. Choose it again.';
+      };
+      reader.onload = function () {
+        var dataUrl = String(reader.result || '');
+        var comma = dataUrl.indexOf(',');
+        if (comma < 0) {
+          if (receiptSubmitButton) {
+            receiptSubmitButton.disabled = false;
+            receiptSubmitButton.textContent = 'Submit payment receipt';
+          }
+          if (receiptFeedback) receiptFeedback.textContent = 'The screenshot could not be encoded. Choose it again.';
+          return;
+        }
+
+        callApi('submitPaymentReceipt', {
+          orderId: lastOrderId,
+          contact: lastContact,
+          requestId: receiptRequestId,
+          amount: String(amount),
+          reference: reference,
+          filename: file.name,
+          mimeType: file.type,
+          data: dataUrl.slice(comma + 1)
+        }, 120000).then(function (res) {
+          if (receiptSubmitButton) {
+            receiptSubmitButton.disabled = false;
+            receiptSubmitButton.textContent = 'Submit payment receipt';
+          }
+          if (!res || res.status !== 'ok') {
+            if (receiptFeedback) receiptFeedback.textContent =
+              (res && res.message) || 'The receipt could not be submitted. Check the order before trying again.';
+            return;
+          }
+
+          receiptRequestId = '';
+          receiptForm.reset();
+          if (receiptFeedback) {
+            receiptFeedback.textContent =
+              'Receipt submitted successfully. It is pending shop verification. Your order balance will not change until the shop confirms the GCash transaction.';
+          }
+          refreshOrderStatus();
+        }).catch(function () {
+          if (receiptSubmitButton) {
+            receiptSubmitButton.disabled = false;
+            receiptSubmitButton.textContent = 'Retry receipt submission';
+          }
+          if (receiptFeedback) {
+            receiptFeedback.textContent =
+              'We could not confirm whether the screenshot was received. Retry with the same form; the system will prevent duplicate receipt records for this request.';
+          }
+        });
+      };
+      reader.readAsDataURL(file);
+    });
+  }
   checkBtn.addEventListener('click', runLookup);
   orderIdInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') runLookup(); });
   contactInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') runLookup(); });
@@ -542,29 +712,11 @@ document.addEventListener('DOMContentLoaded', function () {
       });
   });
 
-  /* ── auto-fill from URL params (redirect after order) ── */
+  /* ── auto-fill from links, then remove contact details from the URL ── */
 
-  var pendingLookup = null;
-  try {
-    var storedLookup = sessionStorage.getItem('jt_pending_lookup');
-    if (storedLookup) {
-      pendingLookup = JSON.parse(storedLookup);
-      sessionStorage.removeItem('jt_pending_lookup');
-    }
-  } catch (ignore) {}
-
-  // Support older links, then immediately remove contact details from the URL.
   var params = new URLSearchParams(window.location.search);
-  paymentReturnKind = params.get('payment') || '';
-  if (paymentReturnStatus && paymentReturnKind === 'success') {
-    paymentReturnStatus.classList.remove('hidden');
-    paymentReturnStatus.textContent = 'Checkout completed. Checking the payment status with Jueh Tailoring…';
-  } else if (paymentReturnStatus && paymentReturnKind === 'cancelled') {
-    paymentReturnStatus.classList.remove('hidden');
-    paymentReturnStatus.textContent = 'Checkout was cancelled. No online payment has been recorded by this order system.';
-  }
-  var prefilledId = (pendingLookup && pendingLookup.orderId) || params.get('orderId');
-  var prefilledContact = (pendingLookup && pendingLookup.contact) || params.get('contact');
+  var prefilledId = params.get('orderId');
+  var prefilledContact = params.get('contact');
   if (window.location.search) {
     window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
   }
