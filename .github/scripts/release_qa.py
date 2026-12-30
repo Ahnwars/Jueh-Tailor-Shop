@@ -164,6 +164,8 @@ if backend.exists() and receipts.exists() and lookup.exists():
         errors.append("Customer payment screenshots are not stored in a private Drive folder.")
     if "PAYMENT_RECEIPT_MAX_BYTES_ = 4 * 1024 * 1024" not in receipt_backend:
         errors.append("Customer payment screenshots must be limited to 4 MB.")
+    if "function getManualGcashStatus_()" not in receipt_backend or "action === 'getManualGcashStatus'" not in server:
+        errors.append("Staging health probe is not connected to the manual-GCash backend.")
     if 'id="payment-receipt-form"' not in customer_html or 'id="payment-receipt-file"' not in customer_html:
         errors.append("Customer order tracking is missing the GCash screenshot submission form.")
     if "submitPaymentReceipt" not in customer_lookup or "JT_GCASH_NUMBER" not in customer_lookup or "JT_GCASH_QR_IMAGE_URL" not in customer_lookup:
@@ -177,7 +179,8 @@ if staging_worker.exists():
     staging_text = staging_worker.read_text(encoding="utf-8")
     for required in ("STAGING_APPS_SCRIPT_URL", "GCASH_NUMBER", "GCASH_ACCOUNT_NAME",
                      "GCASH_QR_IMAGE_URL", "manual-gcash", "checkAppsScriptBackend",
-                     "livePayments: false"):
+                     "getManualGcashStatus", "backendReachable", "manualGcashReady",
+                     "receiptFolderPrivate", "livePayments: false"):
         if required not in staging_text:
             errors.append(f"Manual GCash staging Worker is missing {required}.")
     if "PAYMONGO" in staging_text or "paymongo" in staging_text.lower():
@@ -191,6 +194,7 @@ if staging_setup.exists():
     setup_text = staging_setup.read_text(encoding="utf-8")
     for required in ("PaymentReceipts.gs", "GCASH_NUMBER", "GCASH_QR_IMAGE_URL",
                      "PaymentSubmissions", "Pending Verification",
+                     "manualGcashReady", "receiptFolderPrivate",
                      "screenshot is not proof"):
         if required not in setup_text:
             errors.append(f"Manual GCash staging setup instructions are missing {required}.")
