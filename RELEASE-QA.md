@@ -62,6 +62,7 @@ This staging workflow is deliberately mock-only. It does not prove that a live G
 
 ## Owner workflow — manual sign-off required
 
+- [ ] An isolated staging management portal serves Owner and Admin pages from `payment-staging` and uses only the staging Apps Script URL and staging worker secret. Never use the production management portal to test staging data.
 - [ ] Owner can sign in, search, filter, inspect uploads, view rosters and update orders.
 - [ ] Admin-only site availability control rejects owner-only access.
 - [ ] Inactivity logout works on owner and admin pages.
