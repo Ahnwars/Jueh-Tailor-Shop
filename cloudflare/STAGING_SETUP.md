@@ -1,123 +1,124 @@
-# Jueh Tailoring — Manual GCash Staging Setup
+# Jueh Tailoring — Manual GCash Test Staging Setup
 
-This staging site uses a simple manual GCash process. Customers look up an accepted order, see the shop's GCash QR code or number, transfer using GCash, then submit the GCash reference and a receipt screenshot.
+## Purpose and safety boundary
 
-**A screenshot is not proof of payment.** Customer submissions are saved as pending. The order balance changes only after the shop independently checks the incoming GCash transaction and records it.
+This branch is a **mock-only test environment**. It does not connect to a GCash wallet, payment gateway, or real receiving account.
+
+- No real GCash number is configured or displayed.
+- No scannable payment QR exists. The QR panel is only a clearly marked, non-scannable placeholder.
+- Test payment instructions remain hidden until the shop owner explicitly approves their display.
+- Test receipt uploads are stored as pending test records in a private Drive folder.
+- Test receipts cannot be recorded as real payments and cannot update Amount Paid or PaymentHistory.
+- Never transfer money or upload a real payment receipt while testing this branch.
+
+The mock-only behavior is intentional. Do not convert this staging branch into a live payment system by adding real GCash details.
 
 ## Staging URLs
 
 - Customer staging site: https://jueh-tailoring-payment-staging.crissahnwarl.workers.dev/
 - Health check: https://jueh-tailoring-payment-staging.crissahnwarl.workers.dev/api/health
 
-## 1. Use a separate staging spreadsheet
+## 1. Create an isolated staging spreadsheet
 
-1. Make a copy of the entire Jueh Tailoring production spreadsheet.
+1. Make a copy of the shop's spreadsheet.
 2. Name it `Jueh Tailoring - STAGING`.
-3. Open the copied spreadsheet and confirm it has a separate container-bound Apps Script project.
-4. Do not connect this staging site to the production spreadsheet.
+3. Confirm the copied spreadsheet has a separate container-bound Apps Script project.
+4. Confirm the staging spreadsheet and its Drive folders are not shared publicly.
+5. Do not connect this staging Worker or Apps Script project to the production spreadsheet.
 
-## 2. Update the staging Apps Script files
+## 2. Install the staging Apps Script files
 
-In the copied spreadsheet, open **Extensions → Apps Script**. Replace the corresponding files with the versions from this branch:
+In the copied spreadsheet, open **Extensions → Apps Script**. Add or replace the matching files from this branch:
 
 - `apps-script/Code.gs`
 - `apps-script/Messaging.gs`
 - `apps-script/EmailNotifications.gs`
-
-Create a fourth Apps Script file named `PaymentReceipts.gs` and copy:
-
 - `apps-script/PaymentReceipts.gs`
 
-Keep the files separate. This payment update adds a `PaymentSubmissions` sheet automatically when the customer flow first uses it. Existing orders and payment history are not cleared.
+Keep the files separate. Do not paste all source into one file.
 
-After adding the files, select `initializeManualGcashReceipts` in the Apps Script editor and click **Run** once. Authorize the requested Google Drive and Sheets access. This creates the `PaymentSubmissions` tab and private receipt folder before customers submit screenshots.
+## 3. Configure Script Properties
 
-## 3. Apps Script Script Properties
-
-In **Project Settings → Script Properties**, keep or add:
+In **Apps Script → Project Settings → Script Properties**, set:
 
 | Property | Value |
 |---|---|
-| `PORTAL_WORKER_SECRET` | The random staging-only value previously generated and stored in this Apps Script project |
-| `OWNER_PASSCODE` | Existing owner passcode |
-| `ADMIN_PASSCODE` | Existing administrator passcode |
-| `OWNER_NOTIFY_EMAIL` | Optional owner email for queued receipt-submission alerts |
+| `JUEH_ENVIRONMENT` | `STAGING` |
+| `PORTAL_WORKER_SECRET` | The random staging-only value used by this staging project |
+| `OWNER_PASSCODE` | The existing owner passcode |
+| `ADMIN_PASSCODE` | The existing administrator passcode |
+| `OWNER_NOTIFY_EMAIL` | Optional email address for test receipt-submission alerts |
 
-The staging spreadsheet menu uses the server-side `PORTAL_WORKER_SECRET` property to invoke the protected payment-recording action. It is not placed in browser code or Sheets cells.
+Preserve the exact staging `PORTAL_WORKER_SECRET` already paired with the staging Worker. Never reuse a production secret.
 
-PayMongo is no longer part of this payment flow. A `PAYMONGO_SECRET_KEY` or `PAYMONGO_LIVE_ENABLED` property is not needed.
+Do not add `GCASH_NUMBER`, `GCASH_ACCOUNT_NAME`, `GCASH_QR_IMAGE_URL`, wallet passwords, MPINs, OTPs, or payment gateway credentials. This staging Worker ignores real payment configuration.
 
-## 4. Deploy the staging Apps Script
+## 4. Initialize private test receipt storage
+
+1. Select `initializeManualGcashReceipts` in the Apps Script editor.
+2. Click **Run** and authorize the requested Sheets and Drive access.
+3. Confirm the `PaymentSubmissions` tab exists.
+4. Confirm the folder `Jueh Tailoring — Payment Receipts` exists and is private.
+
+The initializer refuses to run unless `JUEH_ENVIRONMENT` is set to `STAGING`.
+
+## 5. Deploy the staging Apps Script
 
 Deploy the copied Apps Script project as a Web App:
 
 - Execute as: **Me**
 - Who has access: **Anyone**
 
-Copy the deployed URL ending in `/exec`. The current staging Worker variable already contains the staging URL supplied for this project. If the deployment URL changes, update `STAGING_APPS_SCRIPT_URL` in Cloudflare.
+Copy the deployed URL ending in `/exec`. The staging Worker must use this URL, not the production Apps Script URL. If the deployment URL changes, update only the staging Worker's `STAGING_APPS_SCRIPT_URL` binding.
 
-## 5. Configure the shop's public GCash payment details
-
-Open **Cloudflare → Workers & Pages → jueh-tailoring-payment-staging → Settings → Variables and Secrets → Runtime Variables**.
-
-Add these plain-text runtime variables. These are public payment instructions, not passwords:
-
-| Variable | Value |
-|---|---|
-| `GCASH_NUMBER` | The shop's correct GCash receiving number |
-| `GCASH_ACCOUNT_NAME` | The recipient name shown to customers in GCash |
-| `GCASH_QR_IMAGE_URL` | Optional HTTPS direct image URL for the shop's GCash QR code |
-
-The customer page can display the number, the QR image, or both. Use only payment details confirmed by the shop owner. The customer must check that the recipient name in GCash matches the shop before sending.
-
-Do not put bank or wallet passwords, MPINs, OTPs, or account login credentials in Cloudflare variables.
-
-## 6. Customer receipt flow
-
-1. The shop accepts an order and enters the agreed total.
-2. The customer opens order tracking using the Order ID and original contact.
-3. For an accepted order with a remaining balance, the page displays the configured GCash number and/or QR.
-4. The customer transfers money in GCash and submits the amount, GCash reference number, and a JPG, PNG, or WEBP receipt screenshot (maximum 4 MB).
-5. The backend saves the image in the private Drive folder `Jueh Tailoring — Payment Receipts` and adds a row to `PaymentSubmissions` with status `Pending Verification`.
-6. The customer's `Orders` balance and `PaymentHistory` do not change just because a screenshot was uploaded.
-
-## 7. Shop review and recording
-
-Open the `PaymentSubmissions` tab in the staging spreadsheet. Select the customer's pending row and open the private receipt file URL in column K. Independently check the shop's actual GCash transaction history. Match the received amount and reference.
-
-Only after the actual funds are confirmed:
-
-1. In the spreadsheet menu, choose **Jueh Payments → Record selected verified GCash receipt**.
-2. Confirm the receipt reference and amount.
-3. The script records the payment in `PaymentHistory`, updates `Orders` paid amount and balance, changes the submission status to `Recorded`, and applies the existing payment-verification notice flow.
-4. If the menu reports an error after a payment was recorded, inspect `PaymentHistory` and `Orders` before retrying. Do not record the same receipt twice.
-
-The screenshot is supporting evidence only. Never record or verify a payment based only on the uploaded image.
-
-## 8. Health check
-
-Open:
-
-https://jueh-tailoring-payment-staging.crissahnwarl.workers.dev/api/health
-
-Expected fields after setup:
+After deploying, verify the Worker health endpoint reports:
 
 - `environment: staging`
-- `paymentMode: manual-gcash`
-- `backendReachable: true` when the supplied Apps Script URL responds
-- `backendConfigured: true` only when the manual-GCash code is deployed
-- `manualGcashCodeInstalled: true` when the new Apps Script files are deployed
-- `receiptSheetReady: true` after the PaymentSubmissions sheet is initialized
-- `receiptFolderPrivate: true` when the receipt folder exists and is not publicly shared
-- `manualGcashReady: true` only when the code, sheet, and private folder are all ready
-- `gcashConfigured: true` once a number or QR image URL is set
+- `paymentMode: manual-gcash-test`
+- `backendReachable: true`
+- `stagingEnvironmentConfigured: true`
+- `manualGcashReady: true`
+- `receiptFolderPrivate: true`
+- `mockPayments: true`
 - `livePayments: false`
+- `gcashQrConfigured: false`
 
-A reachable Apps Script URL alone is not enough. Do not test receipt uploads until
-`manualGcashReady` is `true`.
+Do not enable the customer display until these readiness checks pass.
 
-## Production boundary
+## 6. Owner approval controls customer visibility
 
-- Do not change the production Worker or production Apps Script deployment.
-- Do not connect the staging website to the production spreadsheet.
-- Do not merge `payment-staging` into `main` as part of this setup.
+The display is hidden by default.
+
+1. Open the staging spreadsheet using the shop owner's account.
+2. Open the `Jueh Payments` spreadsheet menu.
+3. Choose **Show customer test-payment display**.
+4. Enter the `OWNER_PASSCODE` when prompted.
+5. Confirm the health endpoint reports `gcashInstructionsApproved: true`.
+
+Only an accepted order with a confirmed quotation and an outstanding balance can show the test panel. Customers see a fake test-only label and a non-scannable QR placeholder. They cannot obtain a real receiving number or QR from this branch.
+
+To hide the test panel again, choose **Hide customer test-payment display** from the same menu and confirm with the owner passcode. Visibility defaults to hidden if the approval property is absent.
+
+## 7. Test the customer receipt form
+
+1. Use a test order in the staging spreadsheet.
+2. Confirm the payment panel is hidden before owner approval.
+3. Approve the test display and confirm the test panel appears only for an eligible order.
+4. Submit a sample image, a test amount, and a clearly fake reference label.
+5. Confirm the row is added to `PaymentSubmissions` with status `Pending Verification`.
+6. Confirm the screenshot is stored in the private Drive folder.
+7. Confirm the order balance, Amount Paid, and PaymentHistory do not change.
+8. Confirm retrying the same request does not create duplicate rows or files.
+9. Hide the test display and confirm it disappears for customers.
+
+Do not use an actual GCash reference, actual payment screenshot, or real payment transaction during this test.
+
+The staging Apps Script intentionally blocks the receipt-recording menu action. A pending test receipt must never be converted into a recorded payment.
+
+## 8. Production boundary
+
+- Do not deploy this branch to the production website.
+- Do not connect the staging project to the production spreadsheet or Drive folder.
+- Do not merge this mock-only payment code directly into `main`.
+- Do not add real GCash details to the staging Worker.
+- A future live-payment release requires a separate implementation, real details supplied and confirmed by the shop owner outside this staging code, owner sign-off, full end-to-end testing, and a documented rollback plan.
