@@ -79,22 +79,14 @@ function stagingAppsScriptUrl(env) {
   return url.toString();
 }
 
-function safeGcashQrUrl(env) {
-  const raw = String(env.GCASH_QR_IMAGE_URL || "").trim();
-  if (!raw) return "";
-  try {
-    const url = new URL(raw);
-    return url.protocol === "https:" ? url.toString() : "";
-  } catch (error) {
-    return "";
-  }
-}
-
-function gcashSettings(env) {
+function gcashSettings(ownerApproved) {
+  const approved = ownerApproved === true;
   return {
-    number: String(env.GCASH_NUMBER || "").trim().slice(0, 40),
-    accountName: String(env.GCASH_ACCOUNT_NAME || "").trim().slice(0, 100),
-    qrImageUrl: safeGcashQrUrl(env)
+    number: approved ? "TEST-ONLY-NO-REAL-GCASH-NUMBER" : "",
+    accountName: approved ? "TEST MODE — NO REAL ACCOUNT" : "",
+    qrImageUrl: "",
+    testMode: true,
+    ownerApproved: approved
   };
 }
 
@@ -102,10 +94,12 @@ async function checkAppsScriptBackend(env) {
   const unavailable = {
     reachable: false,
     codeInstalled: false,
+    stagingEnvironmentConfigured: false,
     receiptSheetReady: false,
     receiptFolderReady: false,
     receiptFolderPrivate: false,
-    manualGcashReady: false
+    manualGcashReady: false,
+    gcashInstructionsApproved: false
   };
 
   let endpoint;
@@ -126,23 +120,31 @@ async function checkAppsScriptBackend(env) {
     const result = await response.json();
     if (!result || typeof result !== "object") return unavailable;
 
+    const stagingEnvironmentConfigured = result.stagingEnvironmentConfigured === true &&
+      result.environment === "staging";
     const codeInstalled = result.status === "ok" &&
       result.manualGcashCodeInstalled === true &&
-      result.paymentMode === "manual-gcash";
+      result.paymentMode === "manual-gcash-test" &&
+      result.mockPayments === true &&
+      result.livePayments === false &&
+      stagingEnvironmentConfigured;
     const receiptSheetReady = result.receiptSheetReady === true;
     const receiptFolderReady = result.receiptFolderReady === true;
     const receiptFolderPrivate = result.receiptFolderPrivate === true;
+    const manualGcashReady = Boolean(
+      codeInstalled && receiptSheetReady && receiptFolderReady && receiptFolderPrivate &&
+      result.manualGcashReady === true
+    );
 
     return {
       reachable: true,
       codeInstalled: codeInstalled,
+      stagingEnvironmentConfigured: stagingEnvironmentConfigured,
       receiptSheetReady: receiptSheetReady,
       receiptFolderReady: receiptFolderReady,
       receiptFolderPrivate: receiptFolderPrivate,
-      manualGcashReady: Boolean(
-        codeInstalled && receiptSheetReady && receiptFolderReady && receiptFolderPrivate &&
-        result.manualGcashReady === true
-      )
+      manualGcashReady: manualGcashReady,
+      gcashInstructionsApproved: Boolean(manualGcashReady && result.gcashInstructionsApproved === true)
     };
   } catch (error) {
     return unavailable;
@@ -153,12 +155,15 @@ async function serveAsset(path, env) {
   if (path === "/js/staging-config.js") {
     let publicUrl = "";
     try { publicUrl = stagingAppsScriptUrl(env); } catch (error) {}
-    const payment = gcashSettings(env);
+    const backend = await checkAppsScriptBackend(env);
+    const payment = gcashSettings(backend.manualGcashReady && backend.gcashInstructionsApproved);
     const config = "window.JT_STAGING_APPS_SCRIPT_URL = " + JSON.stringify(publicUrl) + ";\n" +
       "window.JT_GCASH_NUMBER = " + JSON.stringify(payment.number) + ";\n" +
       "window.JT_GCASH_ACCOUNT_NAME = " + JSON.stringify(payment.accountName) + ";\n" +
-      "window.JT_GCASH_QR_IMAGE_URL = " + JSON.stringify(payment.qrImageUrl) + ";\n" +
-      "window.JT_GCASH_CONFIGURED = " + JSON.stringify(Boolean(payment.number || payment.qrImageUrl)) + ";\n";
+      "window.JT_GCASH_QR_IMAGE_URL = \"\";\n" +
+      "window.JT_GCASH_TEST_MODE = true;\n" +
+      "window.JT_GCASH_INSTRUCTIONS_APPROVED = " + JSON.stringify(payment.ownerApproved) + ";\n" +
+      "window.JT_GCASH_CONFIGURED = " + JSON.stringify(payment.ownerApproved) + ";\n";
     return text(config, CONTENT_TYPES.js);
   }
   const file = PUBLIC_ASSETS.get(path);
@@ -186,21 +191,24 @@ export default {
 
     if (request.method === "GET" && path === "/api/health") {
       const backend = await checkAppsScriptBackend(env);
-      const payment = gcashSettings(env);
+      const payment = gcashSettings(backend.manualGcashReady && backend.gcashInstructionsApproved);
       return json({
         status: "ok",
         environment: "staging",
-        paymentMode: "manual-gcash",
+        paymentMode: "manual-gcash-test",
         backendReachable: backend.reachable,
         backendConfigured: Boolean(backend.reachable && backend.codeInstalled),
         manualGcashCodeInstalled: backend.codeInstalled,
+        stagingEnvironmentConfigured: backend.stagingEnvironmentConfigured,
         receiptSheetReady: backend.receiptSheetReady,
         receiptFolderReady: backend.receiptFolderReady,
         receiptFolderPrivate: backend.receiptFolderPrivate,
         manualGcashReady: backend.manualGcashReady,
-        gcashConfigured: Boolean(payment.number || payment.qrImageUrl),
+        gcashInstructionsApproved: backend.gcashInstructionsApproved,
+        gcashConfigured: payment.ownerApproved,
         gcashNumberConfigured: Boolean(payment.number),
-        gcashQrConfigured: Boolean(payment.qrImageUrl),
+        gcashQrConfigured: false,
+        mockPayments: true,
         livePayments: false
       }, 200);
     }
