@@ -916,9 +916,20 @@ function handleRequest_(p, method) {
   method = String(method || 'GET').toUpperCase();
 
   if (action === 'getSiteStatus') return jsonOut_({ status: 'ok', open: siteIsOpen_() });
+
+  // GET is allowed only for this read-only probe and only in the isolated
+  // staging project. It exposes readiness booleans, never customer or receipt data.
+  if (action === 'getManualGcashStatus' && method === 'GET') {
+    var environment = String(
+      PropertiesService.getScriptProperties().getProperty('JUEH_ENVIRONMENT') || ''
+    ).trim().toUpperCase();
+    if (environment !== 'STAGING') return errorOut_('Staging status probe is unavailable.');
+    return getManualGcashStatus_();
+  }
+
   if (method !== 'POST') return errorOut_('This action requires POST.');
 
-  // Read-only staging probe; it does not expose customer or receipt data.
+  // Backward-compatible POST support for the read-only staging probe.
   if (action === 'getManualGcashStatus') return getManualGcashStatus_();
 
   // Email-code login is available only to the trusted Cloudflare Worker.
@@ -1824,11 +1835,14 @@ function doGet(e) {
   try {
     params = mergedParams_(e);
 
-    // Only the public site-status action is supported over GET.
-    // Return a TextOutput for all other GET requests too. Returning the plain
-    // object from errorOut_() causes Apps Script's unsupported return-type error.
-    if (String(params.action || '') !== 'getSiteStatus') {
-      result = errorOut_('Only public site status is available over GET.');
+    // GET is restricted to public site status and the staging-only,
+    // read-only manual-GCash readiness probe. All other operations remain POST-only.
+    var action = String(params.action || '');
+    var stagingProbeAllowed = action === 'getManualGcashStatus' &&
+      String(PropertiesService.getScriptProperties().getProperty('JUEH_ENVIRONMENT') || '')
+        .trim().toUpperCase() === 'STAGING';
+    if (action !== 'getSiteStatus' && !stagingProbeAllowed) {
+      result = errorOut_('Only public site status and the staging readiness probe are available over GET.');
     } else {
       result = handleRequest_(params, 'GET');
     }
