@@ -4,6 +4,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit, unquote
 import sys
+import re
 
 ROOT = Path(__file__).resolve().parents[2]
 HTML_FILES = sorted(ROOT.glob("*.html"))
@@ -44,6 +45,23 @@ class PageChecker(HTMLParser):
 
 if not HTML_FILES:
     errors.append("No root HTML pages were found.")
+
+# Apps Script files share one global project namespace. Duplicate top-level
+# function declarations can silently replace one another at runtime.
+apps_script_files = sorted((ROOT / "apps-script").glob("*.gs"))
+global_functions = {}
+for script_file in apps_script_files:
+    script_text = script_file.read_text(encoding="utf-8")
+    for match in re.finditer(r"^function\\s+([A-Za-z_$][\\w$]*)\\s*\\(", script_text, re.MULTILINE):
+        function_name = match.group(1)
+        global_functions.setdefault(function_name, []).append(script_file.name)
+
+for function_name, filenames in global_functions.items():
+    if len(filenames) > 1:
+        errors.append(
+            "Duplicate top-level Apps Script function "
+            + function_name + " appears in: " + ", ".join(filenames)
+        )
 
 for page in HTML_FILES:
     parser = PageChecker(page)
