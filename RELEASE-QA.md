@@ -2,7 +2,7 @@
 
 ## Automated checks
 
-The `Release QA` GitHub Actions workflow runs on pushes to `main` and `b`, and on pull requests targeting `main`.
+The `Release QA` GitHub Actions workflow runs on pushes to `main`, `b`, `augustus-octavian`, `payment-staging`, and `release/**`, and on pull requests targeting `main`.
 
 It checks:
 - JavaScript and Apps Script syntax with Node.js.
@@ -13,7 +13,7 @@ It checks:
 - Owner-confirmed deadline handling, customer lookup display, and deadline email wiring.
 - Per-recipient email cooldown and rolling daily notification limit.
 
-These checks are source-level checks. They do not call the live Apps Script service, send an email, or exercise the website in a real browser.
+These checks are source-level checks. They do not call the live Apps Script service, send an email, or exercise the website in a real browser. The stable release and maintenance rules are documented in `STABLE-RELEASE-POLICY.md`.
 
 ## Customer workflow — manual sign-off required
 
@@ -105,3 +105,19 @@ These checks are source-level checks. They do not call the live Apps Script serv
 - Customer and owner transactional email is deduplicated by event. The worker sends at most one email to the same recipient every two minutes and no more than eight in a rolling 24-hour window; excess jobs remain queued with a future NextAttemptAt rather than being discarded.
 - These controls reduce accidental bursts but cannot guarantee inbox placement or prevent a recipient's mail provider from classifying messages as spam.
 - Payment verification is separate from payment completion. The backend checks that the recorded payment summary matches the transaction ledger before marking it verified.
+
+
+## Stable release requirements
+
+- [ ] Freeze feature scope and record the exact candidate commit.
+- [ ] Verify the deployed staging Worker version serves the candidate Worker source.
+- [ ] Verify the staging Apps Script Web App is the matching deployment and points only to the staging spreadsheet.
+- [ ] Verify test payment instructions remain hidden until the owner explicitly approves the test configuration.
+- [ ] Verify all displayed test payment details are unmistakably fake and cannot transfer funds; do not use a real QR image in mock mode.
+- [ ] Verify the mock workflow cannot be confused with a real customer payment or production payment record.
+- [ ] Complete customer, owner, admin, file-preview, and payment flows in a real browser on desktop and mobile.
+- [ ] Confirm the design/reference-file preview and full-file view/download work in both Owner and Admin portals.
+- [ ] Confirm automatic backups run and restore successfully into a separate test copy.
+- [ ] Record the frontend, Worker, and Apps Script deployment identifiers before owner sign-off.
+- [ ] Confirm a rollback path for the frontend, Worker, Apps Script, and spreadsheet data.
+- [ ] Obtain the shop owner's written approval before any production release.
