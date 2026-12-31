@@ -41,17 +41,24 @@ These checks are source-level checks. They do not call the live Apps Script serv
 - [ ] Verify the customer lookup shows PAYMENT VERIFIED separately from Paid / Partially Paid.
 - [ ] Confirm only one customer payment-verification notice is queued/sent.
 
-## Manual GCash receipt checks
+## Manual GCash test workflow checks
 
-- [ ] The tracking page displays the configured shop GCash number and/or QR only for an accepted order with a confirmed quotation and remaining balance.
-- [ ] A customer can submit a valid amount, GCash reference number and JPG/PNG/WEBP screenshot.
+- [ ] Payment test display is hidden by default.
+- [ ] The Apps Script project refuses receipt initialization/submission unless `JUEH_ENVIRONMENT=STAGING`.
+- [ ] Before owner approval, the customer lookup shows no number and no QR placeholder.
+- [ ] The owner can show the test display only after entering the correct `OWNER_PASSCODE` in the staging spreadsheet menu.
+- [ ] After approval, only an accepted order with a confirmed quotation and remaining balance displays the fake test label and non-scannable QR placeholder.
+- [ ] The screen explicitly says not to send money; no real GCash number, QR, wallet, or payment gateway is connected.
+- [ ] A customer can upload a sample JPG/PNG/WEBP image with a test amount and fake reference label.
 - [ ] Wrong Order ID/contact, unaccepted order, no quotation, over-balance amount, invalid reference, unsupported image type and oversized image are rejected.
-- [ ] Receipt screenshots are saved in the private Drive receipts folder; the PaymentSubmissions row starts as Pending Verification.
-- [ ] Submitting a screenshot does not update Amount Paid, Payment Status or PaymentHistory.
+- [ ] Test screenshots are saved in the private Drive folder; the PaymentSubmissions row starts as Pending Verification.
+- [ ] Submitting a test screenshot does not update Amount Paid, Payment Status or PaymentHistory.
 - [ ] Retrying the same request does not create a duplicate submission; reusing its request ID with changed amount/reference is rejected.
-- [ ] The owner can open the private receipt, check the actual incoming GCash transaction, then record the selected row through the Jueh Payments spreadsheet menu.
-- [ ] Only after owner confirmation do Orders, PaymentHistory and Payment Verified change; customer lookup shows the new balance and verification status.
-- [ ] A duplicate menu attempt cannot record the same pending submission twice.
+- [ ] The staging owner menu cannot record a test receipt as a real payment.
+- [ ] The owner can hide the customer test display again; health/config status returns to not approved.
+- [ ] The customer-facing panel is hidden again after owner approval is withdrawn.
+
+This staging workflow is deliberately mock-only. It does not prove that a live GCash transaction can be received or verified. A live payment release requires a separate implementation and owner approval.
 
 ## Owner workflow — manual sign-off required
 
@@ -89,7 +96,7 @@ These checks are source-level checks. They do not call the live Apps Script serv
 
 - The source QA workflow must pass on the exact pull-request head.
 - The staging Apps Script project behind the configured Web App URL must contain the matching `Code.gs`, `Messaging.gs`, `EmailNotifications.gs`, and `PaymentReceipts.gs`, then be deployed as a new Web App version.
-- A live order, payment reconciliation, payment verification, customer lookup and notification cycle must pass using controlled test data.
+- The mock-only staging receipt flow, customer lookup, notifications and owner visibility controls must pass using isolated test data. Live GCash receiving and recording are excluded from this branch.
 - The EmailQueue must show the test email as Sent; that status means MailApp accepted the send request, not that the customer read it or that it avoided spam filtering.
 - SMS provider acceptance does not prove delivery to the customer's handset.
 - A backup must be restored to a separate copy successfully.
