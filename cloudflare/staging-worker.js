@@ -115,12 +115,11 @@ async function checkAppsScriptBackend(env) {
 
   let response;
   try {
-    const payload = new URLSearchParams();
-    payload.set("payload", JSON.stringify({ action: "getManualGcashStatus" }));
-    response = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
-      body: payload.toString(),
+    const statusUrl = new URL(endpoint);
+    statusUrl.searchParams.set("action", "getManualGcashStatus");
+    response = await fetch(statusUrl.toString(), {
+      method: "GET",
+      headers: { "Accept": "application/json" },
       redirect: "follow"
     });
   } catch (error) {
@@ -136,6 +135,7 @@ async function checkAppsScriptBackend(env) {
 
   const contentType = String(response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
   const responseMeta = {
+    method: "GET",
     httpStatus: response.status,
     contentType: contentType || "unknown",
     redirected: response.redirected
