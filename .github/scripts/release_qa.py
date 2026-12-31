@@ -52,7 +52,7 @@ apps_script_files = sorted((ROOT / "apps-script").glob("*.gs"))
 global_functions = {}
 for script_file in apps_script_files:
     script_text = script_file.read_text(encoding="utf-8")
-    for match in re.finditer(r"^function\\s+([A-Za-z_$][\\w$]*)\\s*\\(", script_text, re.MULTILINE):
+    for match in re.finditer(r"^function\s+([A-Za-z_$][\w$]*)\s*\(", script_text, re.MULTILINE):
         function_name = match.group(1)
         global_functions.setdefault(function_name, []).append(script_file.name)
 
