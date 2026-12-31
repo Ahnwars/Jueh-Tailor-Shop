@@ -5,3 +5,5 @@ window.JT_GCASH_NUMBER = '';
 window.JT_GCASH_ACCOUNT_NAME = '';
 window.JT_GCASH_QR_IMAGE_URL = '';
 window.JT_GCASH_CONFIGURED = false;
+window.JT_GCASH_TEST_MODE = true;
+window.JT_GCASH_INSTRUCTIONS_APPROVED = false;
