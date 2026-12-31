@@ -134,6 +134,9 @@ function getPaymentSubmissionsForOrder_(orderId) {
  * It deliberately does NOT write to Amount Paid or PaymentHistory.
  */
 function submitPaymentReceipt_(p) {
+  if (!isManualGcashStagingEnvironment_()) {
+    return errorOut_('Test payment submissions are available only in the isolated staging spreadsheet.');
+  }
   var orderId = String(p.orderId || '').trim();
   var contactRaw = String(p.contact || '').trim();
   var contact = normalizeContact_(contactRaw);
@@ -526,8 +529,65 @@ function queuePaymentReceiptSubmittedEmail_(record) {
 function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu('Jueh Payments')
-    .addItem('Record selected verified GCash receipt', 'recordSelectedGcashReceipt_')
+    .addItem('Show customer test-payment display', 'approveManualGcashTestDisplay_')
+    .addItem('Hide customer test-payment display', 'hideManualGcashTestDisplay_')
     .addToUi();
+}
+
+function isManualGcashStagingEnvironment_() {
+  return String(PropertiesService.getScriptProperties().getProperty('JUEH_ENVIRONMENT') || '')
+    .trim().toUpperCase() === 'STAGING';
+}
+
+function isManualGcashTestDisplayApproved_() {
+  return isManualGcashStagingEnvironment_() &&
+    PropertiesService.getScriptProperties().getProperty('GCASH_TEST_INSTRUCTIONS_APPROVED') === 'true';
+}
+
+function confirmPaymentDisplayOwner_() {
+  var ui = SpreadsheetApp.getUi();
+  var response = ui.prompt(
+    'Owner confirmation required',
+    'Enter the shop OWNER_PASSCODE to change customer test-payment visibility.',
+    ui.ButtonSet.OK_CANCEL
+  );
+  if (response.getSelectedButton() !== ui.Button.OK) return false;
+
+  var expected = String(getSecret_('OWNER_PASSCODE') || '');
+  var supplied = String(response.getResponseText() || '');
+  if (!expected || !constantTimeEquals_(expected, supplied)) {
+    ui.alert('The owner passcode is incorrect. The customer display was not changed.');
+    return false;
+  }
+  return true;
+}
+
+function approveManualGcashTestDisplay_() {
+  var ui = SpreadsheetApp.getUi();
+  if (!isManualGcashStagingEnvironment_()) {
+    ui.alert('This spreadsheet is not marked as the isolated STAGING environment. Nothing was changed.');
+    return;
+  }
+  if (!confirmPaymentDisplayOwner_()) return;
+
+  PropertiesService.getScriptProperties().setProperty('GCASH_TEST_INSTRUCTIONS_APPROVED', 'true');
+  ui.alert(
+    'Test payment display enabled',
+    'Customers with an accepted order and a remaining balance can now see the clearly marked test display. It contains no real GCash number and no scannable QR. Do not send money.',
+    ui.ButtonSet.OK
+  );
+}
+
+function hideManualGcashTestDisplay_() {
+  var ui = SpreadsheetApp.getUi();
+  if (!isManualGcashStagingEnvironment_()) {
+    ui.alert('This spreadsheet is not marked as the isolated STAGING environment. Nothing was changed.');
+    return;
+  }
+  if (!confirmPaymentDisplayOwner_()) return;
+
+  PropertiesService.getScriptProperties().setProperty('GCASH_TEST_INSTRUCTIONS_APPROVED', 'false');
+  ui.alert('Test payment display hidden. Customers will no longer see the test instructions.');
 }
 
 /**
@@ -539,6 +599,12 @@ function onOpen() {
  */
 function recordSelectedGcashReceipt_() {
   var ui = SpreadsheetApp.getUi();
+  ui.alert(
+    'Test mode — payment recording disabled',
+    'This staging branch uses fake payment details. A test receipt cannot be recorded as money received, cannot update Amount Paid or PaymentHistory, and must remain pending. Use a separate production release after real payment details and owner verification are configured.',
+    ui.ButtonSet.OK
+  );
+  return;
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var activeSheet = ss.getActiveSheet();
 
@@ -679,6 +745,8 @@ function recordSelectedGcashReceipt_() {
  */
 function getManualGcashStatus_() {
   try {
+    var stagingEnvironment = isManualGcashStagingEnvironment_();
+    var testDisplayApproved = isManualGcashTestDisplayApproved_();
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sheet = ss ? ss.getSheetByName(PAYMENT_SUBMISSIONS_SHEET_) : null;
     var sheetReady = false;
@@ -701,12 +769,17 @@ function getManualGcashStatus_() {
 
     return jsonOut_({
       status: 'ok',
-      paymentMode: 'manual-gcash',
+      environment: stagingEnvironment ? 'staging' : 'unconfigured',
+      paymentMode: 'manual-gcash-test',
+      mockPayments: true,
+      livePayments: false,
       manualGcashCodeInstalled: true,
+      stagingEnvironmentConfigured: stagingEnvironment,
+      gcashInstructionsApproved: testDisplayApproved,
       receiptSheetReady: sheetReady,
       receiptFolderReady: folderReady,
       receiptFolderPrivate: folderPrivate,
-      manualGcashReady: Boolean(sheetReady && folderPrivate)
+      manualGcashReady: Boolean(stagingEnvironment && sheetReady && folderReady && folderPrivate)
     });
   } catch (err) {
     Logger.log('Manual GCash readiness check failed: ' + (err && err.message ? err.message : err));
@@ -720,6 +793,9 @@ function getManualGcashStatus_() {
  * prompts the project owner to authorize the Drive access used by customer uploads.
  */
 function initializeManualGcashReceipts() {
+  if (!isManualGcashStagingEnvironment_()) {
+    throw new Error('Set the Script Property JUEH_ENVIRONMENT to STAGING in the isolated test project before initializing payment receipts.');
+  }
   var sheet = getPaymentSubmissionsSheet_();
   var folder = getPaymentReceiptsFolder_();
   SpreadsheetApp.flush();
