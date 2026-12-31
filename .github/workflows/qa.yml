@@ -2,7 +2,7 @@ name: Release QA
 
 on:
   push:
-    branches: [main, b, augustus-octavian, payment-staging]
+    branches: [main, b, augustus-octavian, payment-staging, 'release/**']
   pull_request:
     branches: [main]
 
