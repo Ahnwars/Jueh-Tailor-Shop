@@ -69,4 +69,4 @@ A code rollback does not automatically reverse spreadsheet writes, sent notifica
 
 ## Current release status
 
-The current `payment-staging` branch is **not yet Version 1.0**. It remains a test candidate until the staging Apps Script deployment, isolated spreadsheet and private Drive folder, owner-approved test-payment display, end-to-end customer and owner workflows, backup restore, and final production smoke tests are verified.
+The current `payment-staging` branch is **not yet Version 1.0**. It remains a test candidate until the staging Apps Script deployment, isolated spreadsheet and private Drive folder, owner-approved test-payment display, end-to-end customer and owner workflows, backup restore, and final production smoke tests are verified. The current staging Worker serves the customer storefront only; a separate authenticated staging Owner/Admin portal connected to the staging Apps Script project is still required before management workflows can be tested safely.
