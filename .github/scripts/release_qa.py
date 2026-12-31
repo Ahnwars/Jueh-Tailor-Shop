@@ -134,14 +134,14 @@ if backend.exists() and (ROOT / "index.html").exists() and (ROOT / "js" / "home.
     if ".form-honeypot" not in home_style:
         errors.append("Public order form honeypot is not hidden by the homepage stylesheet.")
 
-# Manual GCash receipt workflow invariants.
+# Manual GCash TEST workflow invariants.
 receipts = ROOT / "apps-script" / "PaymentReceipts.gs"
 staging_worker = ROOT / "cloudflare" / "staging-worker.js"
 staging_setup = ROOT / "cloudflare" / "STAGING_SETUP.md"
 
 for required in (receipts, staging_worker, staging_setup):
     if not required.exists():
-        errors.append(f"Missing manual GCash release file: {required.relative_to(ROOT)}")
+        errors.append(f"Missing manual GCash test file: {required.relative_to(ROOT)}")
 
 if backend.exists() and receipts.exists() and lookup.exists():
     server = backend.read_text(encoding="utf-8")
@@ -151,38 +151,51 @@ if backend.exists() and receipts.exists() and lookup.exists():
     customer_html = customer_page.read_text(encoding="utf-8") if customer_page.exists() else ""
 
     if "action === 'submitPaymentReceipt'" not in server or "function submitPaymentReceipt_(p)" not in receipt_backend:
-        errors.append("Customer GCash receipt submission is not connected to Apps Script.")
+        errors.append("Customer test receipt submission is not connected to Apps Script.")
     if "PaymentSubmissions" not in receipt_backend or "Pending Verification" not in receipt_backend:
-        errors.append("Customer receipts must be stored as pending submissions.")
-    if "function validatePaymentSubmissionForRecording_" not in receipt_backend or "paymentSubmissionId" not in server:
-        errors.append("Owner recording is not linked to the exact customer receipt submission.")
-    if "function recordSelectedGcashReceipt_" not in receipt_backend or "function onOpen()" not in receipt_backend:
-        errors.append("The Jueh Payments spreadsheet review menu is missing.")
-    if "function getPaymentSubmissionsForOrder_" not in receipt_backend or "'Payment Submissions': getPaymentSubmissionsForOrder_(lookupId)" not in server:
-        errors.append("Customer lookup is not returning sanitized receipt-submission status.")
-    if "PAYMENT_RECEIPTS_FOLDER_" not in receipt_backend or "DriveApp.Access.PRIVATE" not in receipt_backend:
-        errors.append("Customer payment screenshots are not stored in a private Drive folder.")
-    if "PAYMENT_RECEIPT_MAX_BYTES_ = 4 * 1024 * 1024" not in receipt_backend:
-        errors.append("Customer payment screenshots must be limited to 4 MB.")
+        errors.append("Test receipts must be stored as pending submissions.")
+    if "JUEH_ENVIRONMENT" not in receipt_backend or "=== 'STAGING'" not in receipt_backend:
+        errors.append("Receipt uploads are not restricted to a staging Apps Script project.")
+    if "function confirmPaymentDisplayOwner_()" not in receipt_backend or "OWNER_PASSCODE" not in receipt_backend:
+        errors.append("Test payment visibility is missing owner-passcode confirmation.")
+    if "function approveManualGcashTestDisplay_()" not in receipt_backend or "function hideManualGcashTestDisplay_()" not in receipt_backend:
+        errors.append("Owner show/hide controls for the test payment panel are missing.")
+    if "GCASH_TEST_INSTRUCTIONS_APPROVED" not in receipt_backend:
+        errors.append("Test payment visibility does not use a persistent owner approval flag.")
     if "function getManualGcashStatus_()" not in receipt_backend or "action === 'getManualGcashStatus'" not in server:
-        errors.append("Staging health probe is not connected to the manual-GCash backend.")
+        errors.append("Staging readiness probe is not connected to the test payment backend.")
+    if "manual-gcash-test" not in receipt_backend or "mockPayments: true" not in receipt_backend or "livePayments: false" not in receipt_backend:
+        errors.append("Apps Script must explicitly identify mock-only test mode.")
+    if "Test mode — payment recording disabled" not in receipt_backend:
+        errors.append("Staging test receipts are not prevented from being recorded as real payments.")
+    if "PAYMENT_RECEIPTS_FOLDER_" not in receipt_backend or "DriveApp.Access.PRIVATE" not in receipt_backend:
+        errors.append("Customer test screenshots are not stored in a private Drive folder.")
+    if "PAYMENT_RECEIPT_MAX_BYTES_ = 4 * 1024 * 1024" not in receipt_backend:
+        errors.append("Customer test screenshots must be limited to 4 MB.")
     if 'id="payment-receipt-form"' not in customer_html or 'id="payment-receipt-file"' not in customer_html:
-        errors.append("Customer order tracking is missing the GCash screenshot submission form.")
-    if "submitPaymentReceipt" not in customer_lookup or "JT_GCASH_NUMBER" not in customer_lookup or "JT_GCASH_QR_IMAGE_URL" not in customer_lookup:
-        errors.append("Customer tracking is not connected to the runtime GCash instructions and receipt API.")
-    if "Pending Verification" not in customer_lookup or "balance will not change" not in customer_lookup:
-        errors.append("Customer messaging must distinguish pending receipt upload from a recorded payment.")
+        errors.append("Customer order tracking is missing the test receipt form.")
+    if "JT_GCASH_INSTRUCTIONS_APPROVED" not in customer_lookup or "JT_GCASH_TEST_MODE" not in customer_lookup:
+        errors.append("Customer tracking is not checking the owner-approved test-mode config.")
+    if "gcash-test-qr-placeholder" not in customer_html or "Not scannable" not in customer_html:
+        errors.append("The test QR display must be explicitly non-scannable.")
+    if "Test receipt submitted" not in customer_lookup or "will not change the order balance" not in customer_lookup:
+        errors.append("Customer messaging must explain that test receipts do not change balances.")
     if "PayMongo" in server or "PayMongo" in receipt_backend or "paymongo" in customer_lookup.lower():
         errors.append("The manual GCash branch still contains the retired PayMongo payment flow.")
 
 if staging_worker.exists():
     staging_text = staging_worker.read_text(encoding="utf-8")
-    for required in ("STAGING_APPS_SCRIPT_URL", "GCASH_NUMBER", "GCASH_ACCOUNT_NAME",
-                     "GCASH_QR_IMAGE_URL", "manual-gcash", "checkAppsScriptBackend",
+    for required in ("STAGING_APPS_SCRIPT_URL", "TEST-ONLY-NO-REAL-GCASH-NUMBER",
+                     "manual-gcash-test", "checkAppsScriptBackend",
                      "getManualGcashStatus", "backendReachable", "manualGcashReady",
-                     "receiptFolderPrivate", "livePayments: false"):
+                     "gcashInstructionsApproved", "mockPayments: true",
+                     "livePayments: false", "gcashQrConfigured: false"):
         if required not in staging_text:
-            errors.append(f"Manual GCash staging Worker is missing {required}.")
+            errors.append(f"Manual GCash test Worker is missing {required}.")
+    if "env.GCASH_NUMBER" in staging_text or "env.GCASH_QR_IMAGE_URL" in staging_text:
+        errors.append("Staging Worker must not read real GCash number or QR runtime variables.")
+    if "backend.manualGcashReady && backend.gcashInstructionsApproved" not in staging_text:
+        errors.append("Staging Worker is not gating customer test details on readiness and owner approval.")
     if "PAYMONGO" in staging_text or "paymongo" in staging_text.lower():
         errors.append("Manual GCash staging Worker must not retain PayMongo endpoints or configuration.")
     if "jueh-tailoring-portal.crissahnwarl.workers.dev" in staging_text or "ahnwars.github.io" in staging_text:
@@ -192,10 +205,11 @@ if staging_worker.exists():
 
 if staging_setup.exists():
     setup_text = staging_setup.read_text(encoding="utf-8")
-    for required in ("PaymentReceipts.gs", "GCASH_NUMBER", "GCASH_QR_IMAGE_URL",
+    for required in ("PaymentReceipts.gs", "JUEH_ENVIRONMENT", "STAGING",
+                     "Show customer test-payment display", "OWNER_PASSCODE",
                      "PaymentSubmissions", "Pending Verification",
                      "manualGcashReady", "receiptFolderPrivate",
-                     "screenshot is not proof"):
+                     "No scannable payment QR", "livePayments: false"):
         if required not in setup_text:
             errors.append(f"Manual GCash staging setup instructions are missing {required}.")
 
