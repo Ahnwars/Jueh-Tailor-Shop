@@ -22,12 +22,22 @@ document.addEventListener('DOMContentLoaded', function () {
   var noteText     = document.getElementById('note-text');
   var copyBtn      = document.getElementById('copy-btn');
   var gcashPanel = document.getElementById('gcash-payment-panel');
+  var gcashPanelTitle = document.getElementById('gcash-panel-title');
+  var paymentInstructions = document.getElementById('payment-instructions');
   var gcashQrWrap = document.getElementById('gcash-qr-wrap');
   var gcashQrImage = document.getElementById('gcash-qr-image');
+  var gcashTestQrPlaceholder = document.getElementById('gcash-test-qr-placeholder');
+  var gcashQrCaption = document.getElementById('gcash-qr-caption');
   var gcashNumberWrap = document.getElementById('gcash-number-wrap');
   var gcashNumber = document.getElementById('gcash-number');
   var gcashAccountName = document.getElementById('gcash-account-name');
   var gcashCopyButton = document.getElementById('copy-gcash-number');
+  var gcashNumberLabel = document.getElementById('gcash-number-label');
+  var gcashSafetyNote = document.getElementById('gcash-safety-note');
+  var gcashTestNote = document.getElementById('gcash-test-note');
+  var receiptAmountLabel = document.getElementById('payment-receipt-amount-label');
+  var receiptReferenceLabel = document.getElementById('payment-receipt-reference-label');
+  var receiptFileLabel = document.getElementById('payment-receipt-file-label');
   var gcashNotConfigured = document.getElementById('gcash-not-configured');
   var receiptForm = document.getElementById('payment-receipt-form');
   var receiptAmount = document.getElementById('payment-receipt-amount');
@@ -359,7 +369,11 @@ document.addEventListener('DOMContentLoaded', function () {
       if (parsedQrUrl.protocol === 'https:') validQrUrl = parsedQrUrl.toString();
     } catch (ignoreQr) {}
 
-    var gcashConfigured = Boolean(configuredNumber || validQrUrl);
+    var testMode = window.JT_GCASH_TEST_MODE === true;
+    var ownerApproved = window.JT_GCASH_INSTRUCTIONS_APPROVED === true;
+    var gcashConfigured = testMode
+      ? Boolean(ownerApproved && configuredNumber)
+      : Boolean(configuredNumber || validQrUrl);
     if (gcashPanel) {
       if (hasBalanceToPay && gcashConfigured) {
         gcashPanel.classList.remove('hidden');
@@ -369,19 +383,39 @@ document.addEventListener('DOMContentLoaded', function () {
         if (receiptForm) receiptForm.classList.add('hidden');
       }
     }
+    if (paymentInstructions && testMode) {
+      paymentInstructions.textContent = 'This is a test-only payment display. No real transfer is possible. The panel appears only after the shop owner approves the test display.';
+    }
+    if (gcashPanelTitle && testMode) gcashPanelTitle.textContent = 'GCash test mode';
     if (gcashNotConfigured) {
+      gcashNotConfigured.textContent = testMode
+        ? 'The test payment display is hidden until the shop owner approves it. No money should be transferred from this test site.'
+        : 'Payment instructions are not available yet. Contact the shop before transferring money.';
       gcashNotConfigured.classList.toggle('hidden', !hasBalanceToPay || gcashConfigured);
     }
     if (gcashNumberWrap && gcashNumber) {
       gcashNumber.textContent = configuredNumber;
-      gcashNumberWrap.classList.toggle('hidden', !configuredNumber);
+      gcashNumberWrap.classList.toggle('hidden', !configuredNumber || (testMode && !ownerApproved));
     }
+    if (gcashNumberLabel && testMode) gcashNumberLabel.textContent = 'Test-only placeholder (not a number)';
+    if (gcashCopyButton) gcashCopyButton.classList.toggle('hidden', testMode);
     if (gcashQrWrap && gcashQrImage) {
-      if (validQrUrl) {
+      if (testMode && gcashConfigured) {
+        gcashQrImage.removeAttribute('src');
+        gcashQrImage.classList.add('hidden');
+        if (gcashTestQrPlaceholder) gcashTestQrPlaceholder.classList.remove('hidden');
+        if (gcashQrCaption) gcashQrCaption.textContent = 'This is a visual placeholder only. It cannot be scanned.';
+        gcashQrWrap.classList.remove('hidden');
+      } else if (validQrUrl && !testMode) {
         if (gcashQrImage.src !== validQrUrl) gcashQrImage.src = validQrUrl;
+        gcashQrImage.classList.remove('hidden');
+        if (gcashTestQrPlaceholder) gcashTestQrPlaceholder.classList.add('hidden');
+        if (gcashQrCaption) gcashQrCaption.textContent = 'Scan this QR code in GCash.';
         gcashQrWrap.classList.remove('hidden');
       } else {
         gcashQrImage.removeAttribute('src');
+        gcashQrImage.classList.add('hidden');
+        if (gcashTestQrPlaceholder) gcashTestQrPlaceholder.classList.add('hidden');
         gcashQrWrap.classList.add('hidden');
       }
     }
@@ -390,6 +424,17 @@ document.addEventListener('DOMContentLoaded', function () {
         ? 'Account name: ' + configuredAccountName : '';
       gcashAccountName.classList.toggle('hidden', !configuredAccountName);
     }
+    if (gcashSafetyNote && testMode) {
+      gcashSafetyNote.textContent = 'TEST MODE ONLY. There is no real GCash receiving account or scannable QR here. Do not send money. Submitted screenshots are test records only and will not change the order balance.';
+    }
+    if (gcashTestNote) gcashTestNote.classList.toggle('hidden', !testMode);
+    if (receiptAmountLabel && testMode) receiptAmountLabel.textContent = 'Test amount (PHP)';
+    if (receiptReferenceLabel && testMode) receiptReferenceLabel.textContent = 'Test reference label';
+    if (receiptFileLabel && testMode) receiptFileLabel.textContent = 'Sample test image';
+    if (receiptForm && testMode) {
+      var testTitle = receiptForm.querySelector('h4');
+      if (testTitle) testTitle.textContent = 'Submit a test receipt image';
+    }
     if (receiptAmount) {
       receiptAmount.max = (balanceCents / 100).toFixed(2);
       if (!receiptAmount.value || Number(receiptAmount.value) > balanceCents / 100) {
@@ -397,7 +442,7 @@ document.addEventListener('DOMContentLoaded', function () {
       }
     }
     if (receiptSubmitButton && !receiptSubmitButton.disabled) {
-      receiptSubmitButton.textContent = 'Submit payment receipt';
+      receiptSubmitButton.textContent = testMode ? 'Submit test receipt' : 'Submit payment receipt';
     }
   }
   /* ── main lookup ── */
@@ -598,8 +643,9 @@ document.addEventListener('DOMContentLoaded', function () {
           receiptRequestId = '';
           receiptForm.reset();
           if (receiptFeedback) {
-            receiptFeedback.textContent =
-              'Receipt submitted successfully. It is pending shop verification. Your order balance will not change until the shop confirms the GCash transaction.';
+            receiptFeedback.textContent = window.JT_GCASH_TEST_MODE === true
+              ? 'Test receipt submitted. It remains pending in the staging test records. It cannot be recorded as a real payment and will not change the order balance.'
+              : 'Receipt submitted successfully. It is pending shop verification. Your order balance will not change until the shop confirms the GCash transaction.';
           }
           refreshOrderStatus();
         }).catch(function () {
