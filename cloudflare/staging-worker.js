@@ -99,56 +99,110 @@ async function checkAppsScriptBackend(env) {
     receiptFolderReady: false,
     receiptFolderPrivate: false,
     manualGcashReady: false,
-    gcashInstructionsApproved: false
+    gcashInstructionsApproved: false,
+    diagnostic: { stage: "configuration", reason: "unavailable" }
   };
 
   let endpoint;
-  try { endpoint = stagingAppsScriptUrl(env); }
-  catch (error) { return unavailable; }
+  try {
+    endpoint = stagingAppsScriptUrl(env);
+  } catch (error) {
+    return {
+      ...unavailable,
+      diagnostic: { stage: "configuration", reason: "missing-or-invalid-staging-url" }
+    };
+  }
 
+  let response;
   try {
     const payload = new URLSearchParams();
     payload.set("payload", JSON.stringify({ action: "getManualGcashStatus" }));
-    const response = await fetch(endpoint, {
+    response = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
       body: payload.toString(),
       redirect: "follow"
     });
-    if (!response.ok) return unavailable;
-
-    const result = await response.json();
-    if (!result || typeof result !== "object") return unavailable;
-
-    const stagingEnvironmentConfigured = result.stagingEnvironmentConfigured === true &&
-      result.environment === "staging";
-    const codeInstalled = result.status === "ok" &&
-      result.manualGcashCodeInstalled === true &&
-      result.paymentMode === "manual-gcash-test" &&
-      result.mockPayments === true &&
-      result.livePayments === false &&
-      stagingEnvironmentConfigured;
-    const receiptSheetReady = result.receiptSheetReady === true;
-    const receiptFolderReady = result.receiptFolderReady === true;
-    const receiptFolderPrivate = result.receiptFolderPrivate === true;
-    const manualGcashReady = Boolean(
-      codeInstalled && receiptSheetReady && receiptFolderReady && receiptFolderPrivate &&
-      result.manualGcashReady === true
-    );
-
-    return {
-      reachable: true,
-      codeInstalled: codeInstalled,
-      stagingEnvironmentConfigured: stagingEnvironmentConfigured,
-      receiptSheetReady: receiptSheetReady,
-      receiptFolderReady: receiptFolderReady,
-      receiptFolderPrivate: receiptFolderPrivate,
-      manualGcashReady: manualGcashReady,
-      gcashInstructionsApproved: Boolean(manualGcashReady && result.gcashInstructionsApproved === true)
-    };
   } catch (error) {
-    return unavailable;
+    return {
+      ...unavailable,
+      diagnostic: {
+        stage: "fetch",
+        reason: "request-failed",
+        errorName: String(error && error.name || "Error").slice(0, 40)
+      }
+    };
   }
+
+  const contentType = String(response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+  const responseMeta = {
+    httpStatus: response.status,
+    contentType: contentType || "unknown",
+    redirected: response.redirected
+  };
+
+  if (!response.ok) {
+    return {
+      ...unavailable,
+      diagnostic: { stage: "http-response", reason: "non-success-status", ...responseMeta }
+    };
+  }
+
+  let result;
+  try {
+    const responseText = await response.text();
+    result = JSON.parse(responseText);
+    if (!result || typeof result !== "object" || Array.isArray(result)) {
+      return {
+        ...unavailable,
+        diagnostic: { stage: "response-format", reason: "json-is-not-an-object", ...responseMeta }
+      };
+    }
+  } catch (error) {
+    return {
+      ...unavailable,
+      diagnostic: {
+        stage: "response-format",
+        reason: "response-is-not-valid-json",
+        errorName: String(error && error.name || "Error").slice(0, 40),
+        bodyKind: contentType.indexOf("html") !== -1 ? "html" :
+          (contentType.indexOf("json") !== -1 ? "json-like" : "non-json"),
+        ...responseMeta
+      }
+    };
+  }
+
+  const stagingEnvironmentConfigured = result.stagingEnvironmentConfigured === true &&
+    result.environment === "staging";
+  const codeInstalled = result.status === "ok" &&
+    result.manualGcashCodeInstalled === true &&
+    result.paymentMode === "manual-gcash-test" &&
+    result.mockPayments === true &&
+    result.livePayments === false &&
+    stagingEnvironmentConfigured;
+  const receiptSheetReady = result.receiptSheetReady === true;
+  const receiptFolderReady = result.receiptFolderReady === true;
+  const receiptFolderPrivate = result.receiptFolderPrivate === true;
+  const manualGcashReady = Boolean(
+    codeInstalled && receiptSheetReady && receiptFolderReady && receiptFolderPrivate &&
+    result.manualGcashReady === true
+  );
+
+  return {
+    reachable: true,
+    codeInstalled: codeInstalled,
+    stagingEnvironmentConfigured: stagingEnvironmentConfigured,
+    receiptSheetReady: receiptSheetReady,
+    receiptFolderReady: receiptFolderReady,
+    receiptFolderPrivate: receiptFolderPrivate,
+    manualGcashReady: manualGcashReady,
+    gcashInstructionsApproved: Boolean(manualGcashReady && result.gcashInstructionsApproved === true),
+    diagnostic: {
+      stage: "parsed-json",
+      reason: result.status === "ok" ? "valid-backend-status" : "backend-returned-error",
+      ...responseMeta
+    }
+  };
 }
 
 async function serveAsset(path, env) {
@@ -209,7 +263,8 @@ export default {
         gcashNumberConfigured: Boolean(payment.number),
         gcashQrConfigured: false,
         mockPayments: true,
-        livePayments: false
+        livePayments: false,
+        backendDiagnostic: backend.diagnostic
       }, 200);
     }
     if (request.method === "GET") {
