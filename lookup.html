@@ -93,34 +93,40 @@
           </div>
           <h3>Payment summary</h3>
           <p id="payment-summary-text">Payment details will appear here after the shop confirms the quotation.</p>
-          <p class="payment-instructions">When the shop confirms your quotation, you can pay the agreed amount using the shop's GCash number or QR code below. After transferring, submit a screenshot and the GCash reference number for review.</p>
+          <p class="payment-instructions" id="payment-instructions">The shop will display payment instructions only after it has confirmed your quotation and approved the payment setup.</p>
           <div class="gcash-payment-panel hidden" id="gcash-payment-panel">
-            <h4>Pay through GCash</h4>
+            <h4 id="gcash-panel-title">Payment instructions</h4>
             <div class="gcash-payment-details">
               <div class="gcash-qr-wrap hidden" id="gcash-qr-wrap">
                 <img id="gcash-qr-image" alt="Jueh Tailoring GCash QR code">
-                <p>Scan this QR code in GCash.</p>
+                <div class="gcash-test-qr-placeholder hidden" id="gcash-test-qr-placeholder" role="note">
+                  <span>OWNER-APPROVED TEST DISPLAY</span>
+                  <strong>TEST QR</strong>
+                  <p>Not scannable. No money can be transferred using this test display.</p>
+                </div>
+                <p id="gcash-qr-caption">Payment QR display</p>
               </div>
               <div class="gcash-number-wrap hidden" id="gcash-number-wrap">
-                <span class="label">GCash number</span>
+                <span class="label" id="gcash-number-label">Payment number</span>
                 <strong id="gcash-number"></strong>
-                <button type="button" class="btn btn-line" id="copy-gcash-number">Copy GCash number</button>
+                <button type="button" class="btn btn-line" id="copy-gcash-number">Copy payment number</button>
               </div>
               <p class="gcash-account-name hidden" id="gcash-account-name"></p>
             </div>
-            <p class="gcash-safety-note">Before sending, check the recipient name shown in GCash. Never share your MPIN or OTP. A screenshot is only a receipt submission; the shop will verify the actual transaction before recording your payment.</p>
+            <p class="gcash-safety-note" id="gcash-safety-note">Use only the instructions approved by the shop. A screenshot is supporting evidence, not proof of payment.</p>
             <form class="payment-receipt-form hidden" id="payment-receipt-form">
               <h4>Submit payment screenshot</h4>
+              <p class="gcash-test-note hidden" id="gcash-test-note">TEST MODE ONLY. Do not send money. Submit only a sample image to test the website. Test receipts stay pending and cannot be recorded as payments.</p>
               <div class="field">
-                <label for="payment-receipt-amount">Amount sent (PHP)</label>
+                <label for="payment-receipt-amount" id="payment-receipt-amount-label">Amount sent (PHP)</label>
                 <input type="number" id="payment-receipt-amount" min="0.01" step="0.01" required>
               </div>
               <div class="field">
-                <label for="payment-receipt-reference">GCash reference number</label>
+                <label for="payment-receipt-reference" id="payment-receipt-reference-label">GCash reference number</label>
                 <input type="text" id="payment-receipt-reference" maxlength="80" autocomplete="off" required>
               </div>
               <div class="field">
-                <label for="payment-receipt-file">Screenshot of GCash receipt</label>
+                <label for="payment-receipt-file" id="payment-receipt-file-label">Screenshot of GCash receipt</label>
                 <input type="file" id="payment-receipt-file" accept="image/jpeg,image/png,image/webp" required>
                 <small>JPG, PNG, or WEBP. Maximum file size: 4 MB.</small>
               </div>
@@ -129,7 +135,7 @@
             </form>
             <div class="payment-submission-status" id="payment-submission-status" aria-live="polite"></div>
           </div>
-          <p class="gcash-not-configured hidden" id="gcash-not-configured">GCash payment instructions are not available yet. Please contact the shop before transferring money.</p>
+          <p class="gcash-not-configured hidden" id="gcash-not-configured">Payment instructions are hidden until the shop owner approves the setup. Do not transfer money based on a test screen.</p>
         </section>
         <div class="note-box hidden" id="note-box">
           <span class="label">Note from Jueh Tailoring</span>
