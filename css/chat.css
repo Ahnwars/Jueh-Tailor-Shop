@@ -69,7 +69,9 @@
 }
 .cw-head small { opacity: .8; font-size: .75rem; }
 .cw-close {
-  padding: 4px 8px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px;
   background: none;
   border: 0;
   color: #fff;
@@ -159,7 +161,7 @@
 .cw-head { background: var(--text); color: var(--page); }
 .cw-head strong { font-family: var(--font-head); font-size: 21px; font-weight: 400; }
 .cw-view input, .cw-view textarea { border-radius: 2px; }
-.cw-btn { border-radius: 2px; background: var(--amber); color: white; }
+.cw-btn { border-radius: 2px; background: var(--amber); color: var(--green-deep); }
 .cw-btn:hover:not(:disabled) { background: var(--amber-dark); }
 .cw-thread { border-radius: 2px; }
 .cw .bubble { border-radius: 4px; }
