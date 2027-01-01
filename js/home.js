@@ -397,7 +397,7 @@ function setupRoster() {
     row.innerHTML =
       '<input type="text" class="r-name" maxlength="40" placeholder="Name" autocomplete="off" aria-label="Name on jersey">' +
       '<input type="text" class="r-num" maxlength="3" inputmode="numeric" placeholder="No." autocomplete="off" aria-label="Jersey number">' +
-      '<select class="r-size" aria-label="Size">' + sizeOptions() + '</select>' +
+      '<select class="r-size" aria-label="Size" aria-describedby="roster-error" aria-invalid="false">' + sizeOptions() + '</select>' +
       '<button type="button" class="r-remove" aria-label="Remove player">Remove</button>';
     rowsEl.appendChild(row);
     if (focus) row.querySelector('.r-name').focus();
@@ -424,7 +424,15 @@ function setupRoster() {
   function refresh() {
     headEl.classList.toggle('hidden', !rowsEl.children.length);
     const rows = read();
-    if (!rows.length) { summaryEl.innerHTML = ''; return; }
+    if (!rows.length) { summaryEl.textContent = ''; errorEl.textContent = ''; return; }
+    rows.forEach(function (r) {
+      const sizeInput = r.el.querySelector('.r-size');
+      if (r.size) {
+        sizeInput.classList.remove('invalid');
+        sizeInput.setAttribute('aria-invalid', 'false');
+      }
+    });
+    if (rows.every(function (r) { return Boolean(r.size); })) errorEl.textContent = '';
 
 
     const seen = {};
@@ -463,7 +471,9 @@ function setupRoster() {
       let missingSize = false;
       rows.forEach(function (r) {
         const bad = !r.size;
-        r.el.querySelector('.r-size').classList.toggle('invalid', bad);
+        const sizeInput = r.el.querySelector('.r-size');
+        sizeInput.classList.toggle('invalid', bad);
+        sizeInput.setAttribute('aria-invalid', bad ? 'true' : 'false');
         if (bad) missingSize = true;
       });
       if (missingSize) {
@@ -526,9 +536,12 @@ function setupOrderForm() {
 
   function setFieldError(id, text) {
     const errorEl = document.getElementById(id + '-error');
-    const inputEl = document.getElementById(id);
+    const inputEl = document.getElementById(id === 'designFile' ? 'design-file' : id);
     if (errorEl) errorEl.textContent = text;
-    if (inputEl) inputEl.classList.toggle('invalid', !!text);
+    if (inputEl) {
+      inputEl.classList.toggle('invalid', !!text);
+      inputEl.setAttribute('aria-invalid', text ? 'true' : 'false');
+    }
   }
 
   function clearFieldErrors() {
@@ -537,6 +550,7 @@ function setupOrderForm() {
     });
     document.querySelectorAll('.field input, .field select, .field textarea').forEach(function (el) {
       el.classList.remove('invalid');
+      el.setAttribute('aria-invalid', 'false');
     });
   }
 
@@ -634,8 +648,7 @@ function setupOrderForm() {
     const selectedDesign = designInput && designInput.files && designInput.files[0];
     const designError = validateDesignFile_(selectedDesign);
     if (designError) {
-      const errorEl = document.getElementById('designFile-error');
-      if (errorEl) errorEl.textContent = designError;
+      setFieldError('designFile', designError);
       valid = false;
     }
     if (deadline && deadline < phToday()) { setFieldError('deadline', 'Cannot be in the past.'); valid = false; }
@@ -643,7 +656,11 @@ function setupOrderForm() {
     const rosterResult = roster.collect();
     if (rosterResult.error) valid = false;
 
-    if (!valid) return;
+    if (!valid) {
+      const firstInvalid = form.querySelector('[aria-invalid="true"]');
+      if (firstInvalid) firstInvalid.focus();
+      return;
+    }
 
     if (!siteOpen) {
       message.className = 'form-message error show';
@@ -729,22 +746,15 @@ function setupOrderForm() {
             message.textContent = 'Order received. Uploading your design file…' + note;
             return uploadDesignFile(chosenFile, orderId, res.uploadToken)
               .then(function () {
-                message.className = 'form-message success show';
-                message.innerHTML = 'Order received and design file uploaded. Your Order ID is <strong>' +
-                  escapeHtml(orderId) + '</strong>. Redirecting to tracking…';
-                redirect(orderId, payload.contact, delay);
+                redirect(orderId, payload.contact, note);
               })
               .catch(function (uploadError) {
-                message.className = 'form-message error show';
-                message.innerHTML = 'Your order was saved, but we could not confirm the design upload. Save this Order ID: <strong>' +
-                  escapeHtml(orderId) + '</strong>. Please contact the shop and provide the file. ' +
-                  escapeHtml(uploadError && uploadError.message ? uploadError.message : '');
-                redirect(orderId, payload.contact, 7000);
+                const uploadWarning = 'Your order was saved, but the design file upload could not be confirmed. Please contact the shop and provide the file if it is missing.';
+                const detail = uploadError && uploadError.message ? ' Upload detail: ' + uploadError.message : '';
+                redirect(orderId, payload.contact, [note, uploadWarning + detail].filter(Boolean).join(' '));
               });
           }
-          message.className = 'form-message ' + (rosterOk ? 'success' : 'error') + ' show';
-          message.innerHTML = 'Order received. Your ID is <strong>' + escapeHtml(orderId) + '</strong> — redirecting…' + escapeHtml(note);
-          redirect(orderId, payload.contact, delay);
+          redirect(orderId, payload.contact, note);
         });
 
         form.reset();
@@ -767,21 +777,104 @@ function setupOrderForm() {
       });
   }
 
-  function redirect(orderId, contact, delayMs) {
-    setTimeout(function () {
-      document.body.classList.add('leaving');
-      setTimeout(function () {
-        // Keep the contact out of the address bar, browser history, and copied URLs.
-        try {
-          sessionStorage.setItem('jt_pending_lookup', JSON.stringify({
-            orderId: orderId,
-            contact: contact
-          }));
-        } catch (storageError) {
-          // The customer can still enter the Order ID and contact manually.
+  function redirect(orderId, contact, note) {
+    // Keep contact details out of the URL. The tracking page consumes this once
+    // it has successfully verified the matching order.
+    let trackingDetailsSaved = false;
+    try {
+      sessionStorage.setItem('jt_pending_lookup', JSON.stringify({
+        orderId: orderId,
+        contact: contact,
+        savedAt: Date.now()
+      }));
+      trackingDetailsSaved = true;
+    } catch (storageError) {}
+
+    message.className = 'form-message success show';
+    message.textContent = '';
+    const confirmation = document.createElement('div');
+    confirmation.className = 'order-confirmation';
+
+    const heading = document.createElement('h3');
+    heading.textContent = 'Your order request has been received';
+    heading.tabIndex = -1;
+    confirmation.appendChild(heading);
+
+    const intro = document.createElement('p');
+    intro.textContent = 'Keep this Order ID so you can return to your order at any time.';
+    confirmation.appendChild(intro);
+
+    const idLabel = document.createElement('span');
+    idLabel.className = 'order-confirmation-label';
+    idLabel.textContent = 'YOUR ORDER ID';
+    confirmation.appendChild(idLabel);
+
+    const idValue = document.createElement('code');
+    idValue.className = 'order-confirmation-id';
+    idValue.textContent = orderId;
+    idValue.tabIndex = 0;
+    idValue.setAttribute('aria-label', 'Order ID ' + orderId);
+    confirmation.appendChild(idValue);
+
+    const actions = document.createElement('div');
+    actions.className = 'order-confirmation-actions';
+    const copyButton = document.createElement('button');
+    copyButton.type = 'button';
+    copyButton.className = 'btn btn-line';
+    copyButton.textContent = 'Copy Order ID';
+    actions.appendChild(copyButton);
+    const trackLink = document.createElement('a');
+    trackLink.className = 'btn btn-primary';
+    trackLink.href = 'lookup.html';
+    trackLink.textContent = 'Track My Order';
+    actions.appendChild(trackLink);
+    confirmation.appendChild(actions);
+
+    const copyFeedback = document.createElement('p');
+    copyFeedback.className = 'order-confirmation-feedback';
+    copyFeedback.setAttribute('role', 'status');
+    copyFeedback.setAttribute('aria-live', 'polite');
+    copyButton.addEventListener('click', function () {
+      function copied() {
+        copyButton.textContent = 'Copied';
+        copyFeedback.textContent = 'Order ID copied. Keep it until your order is complete.';
+      }
+      function fallback() {
+        const selection = window.getSelection();
+        const range = document.createRange();
+        range.selectNodeContents(idValue);
+        selection.removeAllRanges();
+        selection.addRange(range);
+        let success = false;
+        try { success = document.execCommand('copy'); } catch (copyError) {}
+        if (success) {
+          selection.removeAllRanges();
+          copied();
+        } else {
+          copyFeedback.textContent = 'Automatic copying was blocked. Your Order ID is selected; press Ctrl+C or copy it manually on your phone.';
         }
-        window.location.href = 'lookup.html';
-      }, 300);
-    }, delayMs || 1200);
+      }
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(orderId).then(copied).catch(fallback);
+      } else {
+        fallback();
+      }
+    });
+    confirmation.appendChild(copyFeedback);
+
+    if (!trackingDetailsSaved) {
+      const storageNote = document.createElement('p');
+      storageNote.className = 'order-confirmation-note';
+      storageNote.textContent = 'Your browser could not save the tracking details. Enter this Order ID and the same phone number or email manually on the tracking page.';
+      confirmation.appendChild(storageNote);
+    }
+    if (note) {
+      const noteText = document.createElement('p');
+      noteText.className = 'order-confirmation-note';
+      noteText.textContent = note;
+      confirmation.appendChild(noteText);
+    }
+    message.appendChild(confirmation);
+    heading.focus();
   }
 }
