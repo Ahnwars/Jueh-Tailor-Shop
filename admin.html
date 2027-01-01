@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="css/panel.css">
 </head>
 <body>
+<a class="skip-link" href="#main-content">Skip to dashboard content</a>
 
 <header class="site-header">
   <div class="header-inner">
@@ -21,7 +22,7 @@
   </div>
 </header>
 
-<main>
+<main id="main-content">
   <div class="wide">
 
     <div class="narrow" id="gate" style="padding:0">
@@ -42,7 +43,7 @@
             <button class="btn btn-primary btn-block" id="admin-login-btn" type="button">Enter as Admin</button>
           </div>
         </div>
-        <div class="error-text" id="gate-error">Checking your secure session…</div>
+        <div class="error-text" id="gate-error" role="status" aria-live="polite">Checking your secure session…</div>
       </div>
     </div>
 
@@ -59,8 +60,10 @@
         </div>
       </div>
 
-      <div id="inbox"></div>
+      <section id="inbox" aria-label="Customer messages"></section>
 
+      <section class="admin-orders-section" aria-labelledby="admin-orders-title">
+      <div class="admin-orders-heading"><h2 id="admin-orders-title">Manage orders</h2><p>Search requests, review unread messages and update order progress.</p></div>
       <div class="toolbar">
         <label class="sr-only" for="search-box">Search orders</label>
         <input type="search" id="search-box" placeholder="Search order ID, name, item…">
@@ -72,10 +75,11 @@
           <option value="Ongoing">Ongoing</option>
           <option value="Done">Done</option>
         </select>
-        <span class="order-count" id="order-count"></span>
+        <span class="order-count" id="order-count" role="status" aria-live="polite" aria-atomic="true"></span>
       </div>
       <div class="order-list" id="order-list"></div>
       <div class="pager" id="pager"></div>
+      </section>
     </div>
 
   </div>
