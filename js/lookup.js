@@ -453,10 +453,15 @@ document.addEventListener('DOMContentLoaded', function () {
 
     resetCustomerDesignPreview();
     errorEl.textContent = '';
+    orderIdInput.setAttribute('aria-invalid', 'false');
+    contactInput.setAttribute('aria-invalid', 'false');
     result.classList.remove('show');
 
     if (!orderId || !contact) {
-      errorEl.textContent = 'Please enter both fields.';
+      errorEl.textContent = 'Enter both your Order ID and the phone number or email used when you ordered.';
+      if (!orderId) orderIdInput.setAttribute('aria-invalid', 'true');
+      if (!contact) contactInput.setAttribute('aria-invalid', 'true');
+      (!orderId ? orderIdInput : contactInput).focus();
       return;
     }
 
@@ -472,9 +477,15 @@ document.addEventListener('DOMContentLoaded', function () {
         checkBtn.textContent = 'Check Status';
 
         if (!res || res.status !== 'ok') {
-          errorEl.textContent = (res && res.message) || 'Order not found.';
+          errorEl.textContent = (res && res.message) || 'We could not find an order with those details. Check the Order ID and the contact used when ordering.';
+          orderIdInput.setAttribute('aria-invalid', 'true');
+          contactInput.setAttribute('aria-invalid', 'true');
           return;
         }
+        try {
+          var pending = JSON.parse(sessionStorage.getItem('jt_pending_lookup') || 'null');
+          if (pending && pending.orderId === orderId) sessionStorage.removeItem('jt_pending_lookup');
+        } catch (storageError) {}
 
         var order = res.order;
         lastOrderId = orderId;
@@ -670,33 +681,28 @@ document.addEventListener('DOMContentLoaded', function () {
 
   copyBtn.addEventListener('click', function () {
     if (!lastOrderId) return;
-
+    var feedback = document.getElementById('copy-feedback');
     function showCopied() {
-      copyBtn.textContent = '✓ Copied!';
+      copyBtn.textContent = 'Copied';
       copyBtn.classList.add('copied');
-      setTimeout(function () {
+      if (feedback) feedback.textContent = 'Order ID copied to the clipboard.';
+      window.setTimeout(function () {
         copyBtn.textContent = 'Copy Order ID';
         copyBtn.classList.remove('copied');
-      }, 2000);
+      }, 2200);
     }
-
-    if (navigator.clipboard) {
+    function fallbackCopy() {
+      orderIdInput.focus();
+      orderIdInput.select();
+      var copied = false;
+      try { copied = document.execCommand('copy'); } catch (ignore) {}
+      if (copied) showCopied();
+      else if (feedback) feedback.textContent = 'Automatic copying was blocked. Your Order ID is selected; press Ctrl+C or copy it manually on your phone.';
+    }
+    if (navigator.clipboard && window.isSecureContext) {
       navigator.clipboard.writeText(lastOrderId).then(showCopied).catch(fallbackCopy);
     } else {
       fallbackCopy();
-    }
-
-    function fallbackCopy() {
-      var textarea = document.createElement('textarea');
-      textarea.value = lastOrderId;
-      textarea.style.cssText = 'position:fixed;opacity:0';
-      document.body.appendChild(textarea);
-      textarea.select();
-      var copied = false;
-      try { copied = document.execCommand('copy'); } catch (ignore) {}
-      document.body.removeChild(textarea);
-      if (copied) showCopied();
-      else copyBtn.textContent = 'Copy failed — select ID manually';
     }
   });
 
@@ -761,8 +767,17 @@ document.addEventListener('DOMContentLoaded', function () {
   /* ── auto-fill from links, then remove contact details from the URL ── */
 
   var params = new URLSearchParams(window.location.search);
-  var prefilledId = params.get('orderId');
-  var prefilledContact = params.get('contact');
+  var pendingLookup = null;
+  try {
+    pendingLookup = JSON.parse(sessionStorage.getItem('jt_pending_lookup') || 'null');
+    if (!pendingLookup || !pendingLookup.orderId || !pendingLookup.contact ||
+        !pendingLookup.savedAt || Date.now() - Number(pendingLookup.savedAt) > 2 * 60 * 60 * 1000) {
+      sessionStorage.removeItem('jt_pending_lookup');
+      pendingLookup = null;
+    }
+  } catch (storageError) { pendingLookup = null; }
+  var prefilledId = params.get('orderId') || (pendingLookup && pendingLookup.orderId);
+  var prefilledContact = params.get('contact') || (pendingLookup && pendingLookup.contact);
   if (window.location.search) {
     window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
   }
