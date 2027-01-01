@@ -169,11 +169,11 @@ async function checkAppsScriptBackend(env) {
       };
     }
   } catch (error) {
-    const titleMatch = responseText.match(/<title[^>]*>([\\s\\S]{0,200}?)<\\/title>/i);
+    const titleMatch = responseText.match(/<title[^>]*>([\s\S]{0,200}?)<\/title>/i);
     const htmlTitle = titleMatch
-      ? titleMatch[1].replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim().slice(0, 100)
+      ? titleMatch[1].replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 100)
       : "";
-    const authLike = /accounts\\.google\\.com|servicelogin|sign in|authorization required|request access|you need access/i.test(
+    const authLike = /accounts\.google\.com|servicelogin|sign in|authorization required|request access|you need access/i.test(
       finalHost + " " + finalPath + " " + responseText.slice(0, 5000)
     );
     return {
