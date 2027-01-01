@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="css/panel.css">
 </head>
 <body>
+<a class="skip-link" href="#main-content">Skip to content</a>
 
 <header class="site-header">
   <div class="header-inner">
@@ -20,7 +21,7 @@
   </div>
 </header>
 
-<main>
+<main id="main-content">
   <div class="narrow">
     <div class="card">
       <h2>Check Your Order</h2>
@@ -28,14 +29,14 @@
 
       <div class="field">
         <label for="order-id">Order ID</label>
-        <input type="text" id="order-id" placeholder="e.g. JT-260926-1234" autocomplete="off" spellcheck="false">
+        <input type="text" id="order-id" placeholder="e.g. JT-270101-1234" autocomplete="off" spellcheck="false" aria-describedby="lookup-error" aria-invalid="false">
       </div>
       <div class="field">
         <label for="contact">Phone or email used at order</label>
-        <input type="text" id="contact" autocomplete="off">
+        <input type="text" id="contact" autocomplete="on" aria-describedby="lookup-error" aria-invalid="false">
       </div>
-      <button class="btn btn-primary btn-block" id="check-btn">Check Status</button>
-      <div class="error-text" id="lookup-error"></div>
+      <button type="button" class="btn btn-primary btn-block" id="check-btn">Check Status</button>
+      <div class="error-text" id="lookup-error" role="alert" aria-live="polite"></div>
 
       <button type="button" class="forgot-toggle" id="forgot-toggle">Forgot your Order ID?</button>
 
@@ -66,7 +67,7 @@
             <input type="text" id="recover-approx-date" maxlength="50" placeholder="e.g. October 2026">
           </div>
           <button class="btn btn-dark btn-block" id="recover-btn" type="submit">Send Recovery Request</button>
-          <div class="error-text" id="recover-error" role="alert"></div>
+          <div class="error-text" id="recover-error" role="alert" aria-live="polite"></div>
           <div class="recovery-feedback" id="recover-feedback" aria-live="polite"></div>
         </form>
         <p class="recovery-contact-note">You can also contact the shop through its <a href="https://www.facebook.com/profile.php?id=100090775430928" target="_blank" rel="noopener">official Facebook page</a>.</p>
@@ -144,15 +145,16 @@
         <div class="chat chat-customer" id="chat">
           <h3 class="chat-title">Message the shop</h3>
           <p class="chat-sub">Questions about your order? Send us a message and we'll reply right here.</p>
-          <div class="chat-thread" id="chat-thread" aria-live="polite"></div>
+          <div class="chat-thread" id="chat-thread" role="log" aria-label="Messages with Jueh Tailoring" aria-live="polite" aria-relevant="additions text"></div>
           <div class="chat-compose">
             <textarea id="chat-input" rows="2" maxlength="1000" aria-label="Message about your order" placeholder="Type your message…"></textarea>
             <button class="btn btn-primary" id="chat-send" type="button">Send</button>
           </div>
-          <div class="error-text" id="chat-error"></div>
+          <div class="error-text" id="chat-error" role="alert" aria-live="polite"></div>
         </div>
         <div class="result-actions">
-          <button class="btn btn-dark" id="copy-btn">Copy Order ID</button>
+          <button type="button" class="btn btn-dark" id="copy-btn" aria-describedby="copy-feedback">Copy Order ID</button>
+          <span class="sr-only" id="copy-feedback" role="status" aria-live="polite"></span>
           <a class="btn btn-line" href="index.html">+ Place Another Order</a>
         </div>
       </div>
