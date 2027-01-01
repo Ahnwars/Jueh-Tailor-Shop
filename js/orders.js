@@ -1053,15 +1053,50 @@ function getLightbox() {
   box = document.createElement('div');
   box.id = 'lightbox';
   box.className = 'lightbox hidden';
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-modal', 'true');
+  box.setAttribute('aria-labelledby', 'lightbox-title');
+  box.setAttribute('tabindex', '-1');
   box.innerHTML = '<div class="lightbox-inner">' +
-    '<button type="button" class="lightbox-close" aria-label="Close">Close</button>' +
-    '<div class="lightbox-body"></div></div>';
+    '<button type="button" class="lightbox-close" aria-label="Close design preview">Close</button>' +
+    '<h2 id="lightbox-title" class="sr-only">Customer design preview</h2>' +
+    '<div class="lightbox-body" aria-live="polite"></div></div>';
   document.body.appendChild(box);
+
+  function closeLightbox() {
+    box.classList.add('hidden');
+    const previous = box.returnFocus;
+    if (previous && document.contains(previous) && typeof previous.focus === 'function') previous.focus();
+  }
+  box.closeLightbox = closeLightbox;
   box.addEventListener('click', function (event) {
-    if (event.target === box || event.target.classList.contains('lightbox-close')) box.classList.add('hidden');
+    if (event.target === box || event.target.classList.contains('lightbox-close')) closeLightbox();
   });
   document.addEventListener('keydown', function (event) {
-    if (event.key === 'Escape') box.classList.add('hidden');
+    if (box.classList.contains('hidden')) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeLightbox();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const focusable = Array.prototype.slice.call(
+      box.querySelectorAll('button:not([disabled]), a[href], iframe, [tabindex]:not([tabindex="-1"])')
+    ).filter(function (el) { return !el.closest('.hidden'); });
+    if (!focusable.length) {
+      event.preventDefault();
+      box.focus();
+      return;
+    }
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && (document.activeElement === first || !box.contains(document.activeElement))) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
   });
   return box;
 }
@@ -1069,8 +1104,10 @@ function getLightbox() {
 OrderBoard.prototype.openDesign = function (orderId) {
   const box = getLightbox();
   const body = box.querySelector('.lightbox-body');
+  box.returnFocus = document.activeElement;
   body.textContent = 'Loading design…';
   box.classList.remove('hidden');
+  box.querySelector('.lightbox-close').focus();
 
   this.fetchDesign(orderId, false).then(function (res) {
     if (!res || res.status !== 'ok') {
