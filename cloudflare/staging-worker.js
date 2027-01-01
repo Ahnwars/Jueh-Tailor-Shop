@@ -134,11 +134,20 @@ async function checkAppsScriptBackend(env) {
   }
 
   const contentType = String(response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+  let finalHost = "unknown";
+  let finalPath = "unknown";
+  try {
+    const finalUrl = new URL(response.url || endpoint);
+    finalHost = finalUrl.hostname;
+    finalPath = finalUrl.pathname;
+  } catch (error) {}
   const responseMeta = {
     method: "GET",
     httpStatus: response.status,
     contentType: contentType || "unknown",
-    redirected: response.redirected
+    redirected: response.redirected,
+    finalHost: finalHost,
+    finalPath: finalPath
   };
 
   if (!response.ok) {
@@ -149,8 +158,9 @@ async function checkAppsScriptBackend(env) {
   }
 
   let result;
+  let responseText = "";
   try {
-    const responseText = await response.text();
+    responseText = await response.text();
     result = JSON.parse(responseText);
     if (!result || typeof result !== "object" || Array.isArray(result)) {
       return {
@@ -159,6 +169,13 @@ async function checkAppsScriptBackend(env) {
       };
     }
   } catch (error) {
+    const titleMatch = responseText.match(/<title[^>]*>([\\s\\S]{0,200}?)<\\/title>/i);
+    const htmlTitle = titleMatch
+      ? titleMatch[1].replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim().slice(0, 100)
+      : "";
+    const authLike = /accounts\\.google\\.com|servicelogin|sign in|authorization required|request access|you need access/i.test(
+      finalHost + " " + finalPath + " " + responseText.slice(0, 5000)
+    );
     return {
       ...unavailable,
       diagnostic: {
@@ -167,6 +184,8 @@ async function checkAppsScriptBackend(env) {
         errorName: String(error && error.name || "Error").slice(0, 40),
         bodyKind: contentType.indexOf("html") !== -1 ? "html" :
           (contentType.indexOf("json") !== -1 ? "json-like" : "non-json"),
+        pageClassification: authLike ? "google-sign-in-or-access-page" : "html-response",
+        htmlTitle: htmlTitle || "not-provided",
         ...responseMeta
       }
     };
