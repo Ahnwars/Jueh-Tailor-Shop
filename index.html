@@ -202,7 +202,7 @@
         <a href="https://www.facebook.com/profile.php?id=100090775430928" target="_blank" rel="noopener">Facebook</a>.
       </div>
 
-      <form id="order-form" autocomplete="off" novalidate>
+      <form id="order-form" autocomplete="on" novalidate>
         <div class="form-honeypot" aria-hidden="true">
           <label for="website">Leave this field empty</label>
           <input type="text" id="website" name="website" tabindex="-1" autocomplete="off">
@@ -217,13 +217,13 @@
         <div class="form-row">
           <div class="field">
             <label for="name">Full Name <span class="required">*</span></label>
-            <input type="text" id="name" name="name" autocomplete="off" placeholder="Juan dela Cruz" required>
-            <span class="field-error" id="name-error"></span>
+            <input type="text" id="name" name="name" autocomplete="name" placeholder="Juan dela Cruz" aria-describedby="name-error" aria-invalid="false" required>
+            <span class="field-error" id="name-error" aria-live="polite"></span>
           </div>
           <div class="field">
             <label for="contact">Phone or Email <span class="required">*</span></label>
-            <input type="text" id="contact" name="contact" autocomplete="off" placeholder="09XX-XXX-XXXX or email" required>
-            <span class="field-error" id="contact-error"></span>
+            <input type="text" id="contact" name="contact" autocomplete="on" placeholder="09XX-XXX-XXXX or email" aria-describedby="contact-error" aria-invalid="false" required>
+            <span class="field-error" id="contact-error" aria-live="polite"></span>
           </div>
         </div>
 
@@ -232,7 +232,7 @@
         <div class="form-row">
           <div class="field">
             <label for="itemType">Item Type <span class="required">*</span></label>
-            <select id="itemType" name="itemType" required>
+            <select id="itemType" name="itemType" aria-describedby="itemType-error" aria-invalid="false" required>
               <option value="">— Select —</option>
               <option>Basketball Jersey</option>
               <option>Volleyball Jersey</option>
@@ -244,12 +244,12 @@
               <option>Hoodie</option>
               <option>Other / Custom</option>
             </select>
-            <span class="field-error" id="itemType-error"></span>
+            <span class="field-error" id="itemType-error" aria-live="polite"></span>
           </div>
           <div class="field">
             <label for="quantity">Quantity <span class="required">*</span></label>
-            <input type="number" id="quantity" name="quantity" min="1" max="1000" step="1" inputmode="numeric" placeholder="e.g. 15" required>
-            <span class="field-error" id="quantity-error"></span>
+            <input type="number" id="quantity" name="quantity" min="1" max="1000" step="1" inputmode="numeric" placeholder="e.g. 15" aria-describedby="quantity-error" aria-invalid="false" required>
+            <span class="field-error" id="quantity-error" aria-live="polite"></span>
           </div>
         </div>
 
@@ -257,22 +257,23 @@
 
         <div class="form-row single">
           <div class="field">
-            <label for="sizes">Sizes Needed</label>
-            <input type="text" id="sizes" name="sizes" placeholder="e.g. 5×S, 8×M, 6×L, 3×XL">
+            <label for="sizes">Size breakdown <span class="label-note">(optional)</span></label>
+            <input type="text" id="sizes" name="sizes" aria-describedby="sizes-help" placeholder="e.g. 5 S, 8 M, 6 L, 3 XL">
+            <small class="field-help" id="sizes-help">Use this for a size count, or enter each person in the roster below. You do not need to fill in both.</small>
           </div>
         </div>
 
         <div class="form-row single">
-          <div class="field roster" id="roster">
-            <label>Team Roster <span class="label-note">(optional — jersey number and size for each player)</span></label>
+          <div class="field roster" id="roster" role="group" aria-labelledby="roster-label" aria-describedby="roster-error">
+            <div class="field-label" id="roster-label">Team roster <span class="label-note">(optional — add names, jersey numbers and sizes)</span></div>
             <div class="roster-head hidden" id="roster-head"><span>Name on jersey</span><span>No.</span><span>Size</span><span></span></div>
             <div class="roster-rows" id="roster-rows"></div>
             <div class="roster-actions">
               <button type="button" class="btn btn-outline btn-small" id="roster-add">+ Add player</button>
               <button type="button" class="btn btn-outline btn-small" id="roster-add5">+ Add 5</button>
             </div>
-            <p class="roster-summary" id="roster-summary"></p>
-            <span class="field-error" id="roster-error"></span>
+            <p class="roster-summary" id="roster-summary" aria-live="polite"></p>
+            <span class="field-error" id="roster-error" aria-live="polite"></span>
           </div>
         </div>
 
@@ -289,7 +290,7 @@
           <div class="field">
             <label for="design-file">Design File <span class="label-note">(optional)</span></label>
             <div class="file-drop" id="file-drop">
-              <input type="file" id="design-file" name="designFile" accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf" aria-describedby="file-hint">
+              <input type="file" id="design-file" name="designFile" accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf" aria-describedby="file-hint designFile-error" aria-invalid="false">
               <div class="file-drop-ui" id="file-drop-ui" aria-hidden="true">
                 <span class="file-drop-text">Click to attach or drag &amp; drop</span>
                 <small id="file-hint">JPG, PNG, WEBP, PDF — max 5 MB</small>
@@ -299,7 +300,7 @@
                 <button type="button" class="file-remove" id="file-remove" aria-label="Remove file">Remove</button>
               </div>
             </div>
-            <span class="field-error" id="designFile-error"></span>
+            <span class="field-error" id="designFile-error" aria-live="polite"></span>
           </div>
         </div>
 
@@ -308,8 +309,9 @@
         <div class="form-row">
           <div class="field">
             <label for="deadline">Needed By</label>
-            <input type="date" id="deadline" name="deadline">
-            <span class="field-error" id="deadline-error"></span>
+            <input type="date" id="deadline" name="deadline" aria-describedby="deadline-help deadline-error" aria-invalid="false">
+            <small class="field-help" id="deadline-help">This is your requested date. The shop will confirm whether it can meet it.</small>
+            <span class="field-error" id="deadline-error" aria-live="polite"></span>
           </div>
           <div class="field">
             <label for="budget">Budget Range</label>
@@ -327,7 +329,7 @@
         <div class="submit-row">
           <button type="submit" class="btn btn-primary" id="submit-btn">Send Order Request</button>
         </div>
-        <div class="form-message" id="form-message" role="alert"></div>
+        <div class="form-message" id="form-message" role="status" aria-live="polite" aria-atomic="true"></div>
       </form>
     </div>
   </div>
