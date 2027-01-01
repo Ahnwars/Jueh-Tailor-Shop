@@ -30,8 +30,8 @@
   const root = document.createElement('div');
   root.className = 'cw';
   root.innerHTML =
-    '<div class="cw-panel cw-hide" role="dialog" aria-label="Chat with Jueh Tailoring">' +
-      '<div class="cw-head"><div><strong>Jueh Tailoring</strong><small>Chat with us</small></div>' +
+    '<div class="cw-panel cw-hide" id="cw-panel" role="dialog" aria-labelledby="cw-title" tabindex="-1">' +
+      '<div class="cw-head"><div><strong id="cw-title">Jueh Tailoring</strong><small>Chat with us</small></div>' +
         '<button type="button" class="cw-close" aria-label="Close chat">✕</button></div>' +
       '<div class="cw-view cw-start">' +
         '<p class="cw-intro">Hi! 👋 Ask us anything about custom jerseys and uniforms. We\'ll reply right here.</p>' +
@@ -39,17 +39,17 @@
         '<div><label for="cw-contact">Phone or email</label><input type="text" id="cw-contact" maxlength="150" autocomplete="tel" placeholder="So we can reach you"></div>' +
         '<div><label for="cw-first">Message</label><textarea id="cw-first" rows="3" maxlength="1000" placeholder="Type your question…"></textarea></div>' +
         '<button type="button" class="cw-btn cw-begin">Start chat</button>' +
-        '<div class="cw-error cw-start-error"></div>' +
+        '<div class="cw-error cw-start-error" role="alert" aria-live="polite"></div>' +
         '<p class="cw-note">We use your contact only so we can reply to you.</p>' +
       '</div>' +
       '<div class="cw-view cw-convo cw-hide">' +
-        '<div class="cw-thread" aria-live="polite"></div>' +
+        '<div class="cw-thread" role="log" aria-label="Chat messages" aria-live="polite" aria-relevant="additions text"></div>' +
         '<div class="cw-compose"><textarea rows="2" maxlength="1000" placeholder="Type a message…" aria-label="Message"></textarea>' +
           '<button type="button" class="cw-btn cw-send">Send</button></div>' +
-        '<div class="cw-error cw-convo-error"></div>' +
+        '<div class="cw-error cw-convo-error" role="alert" aria-live="polite"></div>' +
       '</div>' +
     '</div>' +
-    '<button type="button" class="cw-fab" aria-expanded="false">💬 Chat with us<span class="cw-dot cw-hide"></span></button>';
+    '<button type="button" class="cw-fab" aria-controls="cw-panel" aria-label="Open chat with Jueh Tailoring" aria-expanded="false">Chat with us<span class="cw-dot cw-hide" aria-hidden="true"></span></button>';
   document.body.appendChild(root);
 
   const $ = function (sel) { return root.querySelector(sel); };
@@ -140,7 +140,9 @@
     isOpen = false;
     panel.classList.add('cw-hide');
     fab.setAttribute('aria-expanded', 'false');
+    fab.setAttribute('aria-label', 'Open chat with Jueh Tailoring');
     schedule();
+    fab.focus();
   }
 
   function begin() {
@@ -208,7 +210,13 @@
       });
   }
 
-  fab.addEventListener('click', function () { if (isOpen) closePanel(); else openPanel(); });
+  fab.addEventListener('click', function () {
+    if (isOpen) closePanel();
+    else {
+      fab.setAttribute('aria-label', 'Close chat with Jueh Tailoring');
+      openPanel();
+    }
+  });
   $('.cw-close').addEventListener('click', closePanel);
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && isOpen) closePanel(); });
   beginBtn.addEventListener('click', begin);
