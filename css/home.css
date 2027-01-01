@@ -1125,6 +1125,8 @@
 .order-confirmation { color: var(--ink); }
 .order-confirmation .btn { min-width: 150px; }
 @media (max-width: 520px) {
+  .roster-head, .roster-row { grid-template-columns: minmax(0, 1fr) 42px 76px 44px; gap: 5px; }
+  .roster-row input, .roster-row select { min-width: 0; }
   .roster-actions .btn { min-height: 44px; }
-  .roster-row .r-remove { min-height: 40px; }
+  .roster-row .r-remove { width: 44px; min-height: 40px; padding-inline: 2px; font-size: 9px; }
 }
