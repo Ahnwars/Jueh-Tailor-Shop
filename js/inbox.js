@@ -42,19 +42,19 @@ function Inbox(options) {
 Inbox.prototype.build = function () {
   this.el.innerHTML =
     '<div class="inbox">' +
-      '<button type="button" class="chat-toggle inbox-toggle" data-act="inbox-toggle" aria-expanded="false">' +
-        '💬 Website chats <span class="chat-badge hidden"></span></button>' +
-      '<div class="inbox-panel hidden">' +
+      '<button type="button" class="chat-toggle inbox-toggle" data-act="inbox-toggle" aria-expanded="false" aria-controls="inbox-panel">' +
+        'Website chats <span class="chat-badge hidden" aria-live="polite" aria-atomic="true"></span></button>' +
+      '<div class="inbox-panel hidden" id="inbox-panel">' +
         '<div class="inbox-list"></div>' +
         '<div class="inbox-chat hidden">' +
           '<div class="inbox-chat-head">' +
             '<button type="button" class="file-link" data-act="inbox-back">← All chats</button>' +
             '<div class="inbox-who"></div></div>' +
-          '<div class="chat-thread" aria-live="polite"></div>' +
+          '<div class="chat-thread" role="log" aria-label="Customer chat messages" aria-live="polite" aria-relevant="additions text"></div>' +
           '<div class="chat-compose">' +
-            '<textarea class="chat-input" rows="2" maxlength="1000" placeholder="Write a reply…"></textarea>' +
+            '<textarea class="chat-input" rows="2" maxlength="1000" aria-label="Reply to this customer" placeholder="Write a reply…"></textarea>' +
             '<button type="button" class="btn-save chat-send" data-act="inbox-send">Send</button></div>' +
-          '<div class="chat-error error-text"></div>' +
+          '<div class="chat-error error-text" role="alert" aria-live="polite"></div>' +
         '</div>' +
       '</div>' +
     '</div>';
