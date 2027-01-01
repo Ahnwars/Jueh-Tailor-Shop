@@ -1119,3 +1119,12 @@
 @media (max-width: 520px) {
   .form-step-heading { gap: 10px; margin-top: 24px; }
 }
+
+.roster .field-label { margin-bottom: 2px; }
+.roster .field-error { display: block; }
+.order-confirmation { color: var(--ink); }
+.order-confirmation .btn { min-width: 150px; }
+@media (max-width: 520px) {
+  .roster-actions .btn { min-height: 44px; }
+  .roster-row .r-remove { min-height: 40px; }
+}
