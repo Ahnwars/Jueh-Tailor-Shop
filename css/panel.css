@@ -44,7 +44,7 @@ main {
   min-height: 18px;
   margin-top: 12px;
   font-size: 13px;
-  color: var(--err);
+  color: var(--danger-text, #F29B91);
   text-align: center;
 }
 
@@ -676,7 +676,7 @@ main {
 .chat-badge, .unread-pill {
   padding: 1px 8px;
   background: var(--rust);
-  color: #fff;
+  color: var(--green-deep);
   border-radius: 999px;
   font-size: .7rem;
   font-weight: 700;
@@ -843,7 +843,7 @@ main { padding: clamp(28px, 5vw, 58px) 0 84px; }
 .role-chip {
   border-radius: 2px;
   background: var(--amber);
-  color: white;
+  color: var(--green-deep);
   font-family: var(--font-mono);
   font-size: 9px;
 }
@@ -861,10 +861,10 @@ main { padding: clamp(28px, 5vw, 58px) 0 84px; }
   background: var(--page);
   font: 13px var(--font-body);
 }
-.toolbar input:focus, .toolbar select:focus {
-  outline: 2px solid color-mix(in srgb, var(--amber) 25%, transparent);
-  outline-offset: 1px;
-  border-color: var(--amber);
+.toolbar input:focus-visible, .toolbar select:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-color: var(--focus);
 }
 .order-count { font-family: var(--font-mono); font-size: 11px; }
 .order-list { gap: 12px; }
@@ -959,7 +959,7 @@ main { padding: clamp(28px, 5vw, 58px) 0 84px; }
 .chat-toggle:hover { border-color: var(--amber); }
 .chat-compose textarea { border-radius: 2px; }
 .bubble { border-radius: 4px; }
-.bubble-row.mine .bubble { background: var(--amber); color: white; }
+.bubble-row.mine .bubble { background: var(--amber); color: var(--green-deep); }
 .bubble-row.theirs .bubble { border-radius: 4px; }
 .file-link { color: var(--amber); }
 .design-preview:hover { border-color: var(--amber); }
@@ -1664,3 +1664,16 @@ main { padding: clamp(28px, 5vw, 58px) 0 84px; }
   border: 1px solid var(--amber);
   background: var(--surface);
 }
+
+.order-confirmation { display: grid; gap: 12px; margin-top: 4px; }
+.order-confirmation h3 { font: 400 26px var(--font-head); line-height: 1.1; }
+.order-confirmation-label { color: var(--muted); font: 700 10px var(--font-mono); letter-spacing: .1em; }
+.order-confirmation-id { display: inline-block; width: fit-content; max-width: 100%; padding: 10px 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: 600 16px var(--font-mono); overflow-wrap: anywhere; user-select: text; }
+.order-confirmation-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.order-confirmation-feedback, .order-confirmation-note { color: var(--muted); font-size: 12px; line-height: 1.55; }
+.order-confirmation-note { padding-left: 12px; border-left: 2px solid var(--amber); }
+.admin-orders-section { margin-top: 24px; }
+.admin-orders-heading { margin-bottom: 14px; }
+.admin-orders-heading h2 { margin: 0 0 6px; font: 400 30px var(--font-head); }
+.admin-orders-heading p { color: var(--muted); font-size: 12px; line-height: 1.55; }
+@media (max-width: 520px) { .order-confirmation-actions .btn { flex: 1 1 100%; min-height: 44px; } }
