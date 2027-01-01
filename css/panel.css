@@ -1667,11 +1667,14 @@ main { padding: clamp(28px, 5vw, 58px) 0 84px; }
 
 .order-confirmation { display: grid; gap: 12px; margin-top: 4px; }
 .order-confirmation h3 { font: 400 26px var(--font-head); line-height: 1.1; }
-.order-confirmation-label { color: var(--muted); font: 700 10px var(--font-mono); letter-spacing: .1em; }
+.order-confirmation-label { color: #405647; font: 700 10px var(--font-mono); letter-spacing: .1em; }
 .order-confirmation-id { display: inline-block; width: fit-content; max-width: 100%; padding: 10px 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: 600 16px var(--font-mono); overflow-wrap: anywhere; user-select: text; }
 .order-confirmation-actions { display: flex; flex-wrap: wrap; gap: 10px; }
-.order-confirmation-feedback, .order-confirmation-note { color: var(--muted); font-size: 12px; line-height: 1.55; }
-.order-confirmation-note { padding-left: 12px; border-left: 2px solid var(--amber); }
+.order-confirmation-feedback, .order-confirmation-note { color: #405647; font-size: 12px; line-height: 1.55; }
+.order-confirmation-note { padding-left: 12px; border-left: 2px solid #526C58; }
+.order-confirmation h3 { color: #203B2B; }
+.order-confirmation-actions .btn-line { border-color: #526C58; color: #203B2B; }
+.order-confirmation-actions .btn-line:hover { background: #203B2B; border-color: #203B2B; color: #fff; }
 .admin-orders-section { margin-top: 24px; }
 .admin-orders-heading { margin-bottom: 14px; }
 .admin-orders-heading h2 { margin: 0 0 6px; font: 400 30px var(--font-head); }
