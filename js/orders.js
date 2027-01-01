@@ -780,7 +780,7 @@ OrderBoard.prototype.updateCount = function () {
   const total = this.filteredOrders.length;
   const unreadTotal = Object.keys(this.unread).reduce(function (sum, id) { return sum + this.unread[id]; }.bind(this), 0);
   this.countEl.textContent = total + ' order' + (total !== 1 ? 's' : '') +
-    (unreadTotal ? ' ·  ' + unreadTotal + ' unread' : '');
+    (unreadTotal ? ' · ' + unreadTotal + ' unread messages' : '');
   jtSetUnread('orders', unreadTotal);
 };
 
