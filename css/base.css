@@ -11,6 +11,7 @@
   --green-soft: #2A261B;
   --white: #FFF;
   --danger: #A83C32;
+  --danger-text: #F29B91;
   --success: #355D43;
   --font-display: 'Instrument Serif', Georgia, serif;
   --font-body: 'Manrope', Arial, sans-serif;
@@ -236,10 +237,11 @@ img { height: auto; }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
 .btn-primary {
   background: var(--green);
-  color: var(--white);
+  color: var(--green-deep);
 }
 .btn-primary:hover:not(:disabled) {
   background: var(--green-deep);
+  color: var(--white);
 }
 .btn-outline {
   border-color: var(--line);
@@ -303,15 +305,17 @@ img { height: auto; }
   transition: border-color .2s ease, background .2s ease;
 }
 .field textarea { min-height: 108px; resize: vertical; }
-.field input:focus, .field select:focus, .field textarea:focus,
-.toolbar input:focus, .toolbar select:focus {
-  outline: 2px solid rgba(36,74,56,.18);
-  outline-offset: 1px;
-  border-color: var(--green);
+.field input:focus-visible, .field select:focus-visible, .field textarea:focus-visible,
+.toolbar input:focus-visible, .toolbar select:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-color: var(--focus);
   box-shadow: none;
 }
-.field .invalid { border-color: var(--danger); }
-.field-error { min-height: 15px; color: var(--danger); font-size: 11px; }
+.field .invalid { border-color: var(--danger-text); }
+.field-error { min-height: 15px; color: var(--danger-text); font-size: 11px; }
+.field-help { color: var(--muted); font-size: 11px; line-height: 1.55; }
+.field-label { color: var(--muted); font-family: var(--font-mono); font-size: 9px; font-weight: 500; letter-spacing: .1em; text-transform: uppercase; }
 .badge {
   display: inline-flex;
   align-items: center;
