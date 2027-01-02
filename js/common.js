@@ -5,12 +5,56 @@
  */
 
 const SHEETS_WEBAPP_URL =
-  'https://script.google.com/macros/s/AKfycbwuihNsvkE0d8xnAbAYwaFuRtG-r4NMp_nR9czWzA2PVcvypRiHj_cWpDZNumQQqxzr/exec';
+  'https://script.google.com/macros/s/AKfycbywRaHZ6ad9LeO1Ql_tHPUOO2uaMfux8UsUaE4iQ3gGvL0CuA3vz-8-BXH-STmgGXM/exec';
 
 // Also expose on window so other scripts (home.js uploadDesignFile) can reach it
 window.SHEETS_WEBAPP_URL = SHEETS_WEBAPP_URL;
 
 const REQUEST_TIMEOUT_MS = 30000;
+
+const MANAGEMENT_PORTAL_ORIGIN =
+  'https://jueh-tailoring-portal.crissahnwarl.workers.dev';
+
+function isManagementPortal() {
+  return window.location.origin === MANAGEMENT_PORTAL_ORIGIN;
+}
+
+/**
+ * Management pages run on the Cloudflare Worker origin. Their requests use
+ * the HttpOnly session cookie; no passcode or Worker secret is sent by the
+ * browser. Public customer pages continue using the Apps Script transport.
+ */
+function callManagementApi_(action, params, timeoutMs) {
+  const requestTimeout = Number(timeoutMs) > 0 ? Number(timeoutMs) : REQUEST_TIMEOUT_MS;
+  const controller = new AbortController();
+  const timer = window.setTimeout(function () { controller.abort(); }, requestTimeout);
+  const safeParams = Object.assign({}, params || {});
+  delete safeParams.passcode;
+  delete safeParams.portalWorkerSecret;
+  delete safeParams.portalRole;
+
+  return fetch('/api/backend', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: action, params: safeParams }),
+    signal: controller.signal
+  }).then(function (response) {
+    return response.json().catch(function () {
+      return { status: 'error', message: 'The management service returned an unreadable response.' };
+    }).then(function (data) {
+      if (response.status === 401) {
+        window.location.replace('/');
+      }
+      return data;
+    });
+  }).catch(function (error) {
+    if (error && error.name === 'AbortError') throw new Error('Request timed out.');
+    throw error;
+  }).finally(function () {
+    window.clearTimeout(timer);
+  });
+}
 
 /**
  * Calls the Google Apps Script backend using JSONP (GitHub Pages is static,
@@ -19,6 +63,10 @@ const REQUEST_TIMEOUT_MS = 30000;
  */
 function callApi(action, params, timeoutMs) {
   const requestTimeout = Number(timeoutMs) > 0 ? Number(timeoutMs) : REQUEST_TIMEOUT_MS;
+
+  if (isManagementPortal()) {
+    return callManagementApi_(action, params || {}, requestTimeout);
+  }
 
   // Site status is the only endpoint intentionally exposed through GET/JSONP.
   if (action === 'getSiteStatus') {
@@ -113,12 +161,39 @@ function postApiViaIframe_(action, params, timeoutMs) {
       callback(value);
     }
 
+    function isTrustedAppsScriptMessageOrigin_(origin) {
+      try {
+        const parsed = new URL(String(origin || ''));
+        const hostname = parsed.hostname.toLowerCase();
+        return parsed.protocol === 'https:' && (
+          hostname === 'script.google.com' ||
+          hostname === 'script.googleusercontent.com' ||
+          hostname.endsWith('.script.googleusercontent.com')
+        );
+      } catch (error) {
+        return false;
+      }
+    }
+
     function onMessage(event) {
-      // Apps Script HtmlService can wrap the response in an additional
-      // sandboxed frame, so event.source may not equal this outer iframe.
-      // Match the unpredictable one-time request ID instead.
+      // Apps Script may redirect the response into a Google-hosted sandbox.
+      // Accept only the documented Apps Script host family and this request's
+      // unpredictable one-time ID; do not trust arbitrary window messages.
+      if (!isTrustedAppsScriptMessageOrigin_(event.origin)) return;
+
       const data = event.data;
-      if (!data || data.type !== 'jt-api-result' || data.requestId !== requestId) return;
+      if (
+        !data ||
+        typeof data !== 'object' ||
+        Array.isArray(data) ||
+        data.type !== 'jt-api-result' ||
+        data.requestId !== requestId ||
+        !Object.prototype.hasOwnProperty.call(data, 'result') ||
+        !data.result ||
+        typeof data.result !== 'object' ||
+        Array.isArray(data.result)
+      ) return;
+
       finish(resolve, data.result);
     }
 
@@ -145,7 +220,7 @@ function escapeHtml(value) {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
+    .replace(/\"/g, '&quot;')
     .replace(/'/g, '&#39;');
 }
 

@@ -1,18 +1,26 @@
-# Jueh Tailoring — Release QA Checklist
+# Jueh Tailoring — Release QA
 
-## Automated/source checks
-- [ ] All HTML pages parse without duplicate IDs.
-- [ ] All local links and image references resolve on the deployed Pages site.
-- [ ] All JavaScript files pass syntax checks.
-- [ ] Apps Script files pass syntax checks in the Apps Script editor.
-- [ ] Mobile layouts checked at 320, 360, 390, 768 and desktop widths.
-- [ ] Keyboard-only navigation and screen-reader labels checked.
-- [ ] Reduced-motion preference checked.
-- [ ] Contrast checked for text, buttons, form errors and status badges.
+## Automated checks
 
-## Customer workflow
+The `Release QA` GitHub Actions workflow runs on pushes to `main` and `b`, and on pull requests targeting `main`.
+
+It checks:
+- JavaScript and Apps Script syntax with Node.js.
+- Duplicate HTML IDs and missing local `href` / `src` targets.
+- Presence of the configured Apps Script endpoint and the payment-verification action in both frontend and backend.
+- Presence of the email-queue trigger installer and protection against the known subject-sanitizer regression.
+- Payment-recording email wiring for partial payments and paid-in-full receipts.
+- Owner-confirmed deadline handling, customer lookup display, and deadline email wiring.
+- Per-recipient email cooldown and rolling daily notification limit.
+
+These checks are source-level checks. They do not call the live Apps Script service, send an email, or exercise the website in a real browser.
+
+## Customer workflow — manual sign-off required
+
 - [ ] Submit a test request and confirm exactly one Orders row.
 - [ ] Confirm invalid name, contact, item and quantity are rejected.
+- [ ] Confirm a filled hidden honeypot field is rejected and a normal customer submission with the field blank succeeds.
+- [ ] Confirm the same contact cannot submit another request within the one-minute cooldown.
 - [ ] Upload valid JPG, PNG, WEBP and PDF samples; reject unsupported and oversized files.
 - [ ] Save and retrieve a test roster.
 - [ ] Track using correct Order ID/contact; reject mismatched details.
@@ -21,17 +29,41 @@
 - [ ] Send and receive customer messages.
 - [ ] Confirm status and note changes appear in OrderActivity.
 - [ ] Confirm order email and status email queue behavior, including failed jobs.
-- [ ] Confirm email copy and shop contact information.
+- [ ] Confirm email Reply-To and shop contact information.
+- [ ] Submit an order with a requested date; confirm the first email labels it as requested and pending shop confirmation.
+- [ ] Set a confirmed deadline in the owner order card; confirm it appears in customer lookup and one deadline email is queued.
+- [ ] Save the same confirmed deadline again; confirm no duplicate email is queued.
+- [ ] Change the confirmed deadline; confirm one update email is queued.
+- [ ] Record a partial payment, reconcile it against PaymentHistory, and confirm the customer receives a partial-payment email with the remaining balance.
+- [ ] Record the remaining amount and confirm a paid-in-full receipt email is queued.
+- [ ] Confirm quote-only saves (zero payment) do not send a payment email.
+- [ ] Confirm repeated notification events are deduplicated and recipient throttling defers rather than discards excess emails.
+- [ ] Verify the customer lookup shows PAYMENT VERIFIED separately from Paid / Partially Paid.
+- [ ] Confirm only one customer payment-verification notice is queued/sent.
 
-## Owner workflow
+## Owner workflow — manual sign-off required
+
 - [ ] Owner can sign in, search, filter, inspect uploads, view rosters and update orders.
 - [ ] Admin-only site availability control rejects owner-only access.
 - [ ] Inactivity logout works on owner and admin pages.
 - [ ] Owner can find the OrderActivity and EmailQueue sheets.
+- [ ] Email queue trigger installed and a real test email is received.
 - [ ] Daily backup trigger installed and first backup verified.
 - [ ] A backup copy can be opened and a restore test completed on a separate copy.
 
+## Device, accessibility and security checks
+
+- [ ] Mobile layouts checked at 320, 360, 390, 768 and desktop widths.
+- [ ] Keyboard-only navigation and screen-reader labels checked.
+- [ ] Reduced-motion preference checked.
+- [ ] Contrast checked for text, buttons, form errors and status badges.
+- [ ] Check owner/admin passcodes are unique, long, and only shared with authorized staff.
+- [ ] Check spreadsheet and Drive permissions; hidden sheets are not access control.
+- [ ] Review the privacy implications of Order ID/contact values in prefilled tracking links.
+- [ ] Confirm public lookup and recovery cooldown behavior under repeated requests.
+
 ## Business/owner sign-off
+
 - [ ] Confirm address, phone, email and Facebook page.
 - [ ] Confirm the products actually offered and approve all photos.
 - [ ] Confirm turnaround estimates and minimum quantities.
@@ -41,10 +73,23 @@
 - [ ] Approve privacy notice, retention schedule and staff access list.
 - [ ] Obtain owner approval before replacing test data with real customer use.
 
-## Release blockers
-- Apps Script changes in this repository must be copied into the bound Apps Script project and redeployed as a new web app version.
-- Daily backup trigger must be installed manually and tested.
-- Protected API calls still send a shared passcode from page memory. Browser storage persistence has been removed, but this is not equivalent to server-managed user sessions or Google-account authentication.
-- Public order lookup and recovery now have per-input cooldowns. They are not IP-based rate limits and do not stop distributed guessing.
-- No real browser/device end-to-end test has been performed as part of this source update.
-- Business-specific commercial and legal details require owner confirmation; they must not be guessed by the developer.
+## Release gates
+
+- The source QA workflow must pass on the exact pull-request head.
+- The Apps Script project behind the configured Web App URL must contain the matching `Code.gs`, `Messaging.gs`, and `EmailNotifications.gs`, then be deployed as a new Web App version.
+- A live order, payment reconciliation, payment verification, customer lookup and notification cycle must pass using controlled test data.
+- The EmailQueue must show the test email as Sent; that status means MailApp accepted the send request, not that the customer read it or that it avoided spam filtering.
+- SMS provider acceptance does not prove delivery to the customer's handset.
+- A backup must be restored to a separate copy successfully.
+- No repository-side check substitutes for a real browser/device test or owner approval.
+
+## Known limitations
+
+- Protected API calls still send a shared passcode from page memory. The inactivity logout is client-side and is not equivalent to server-managed sessions or Google-account authentication.
+- Public order submissions reject a filled hidden honeypot field and apply a one-minute cooldown per normalized contact. Public lookup and recovery use per-input cooldowns. These are basic abuse controls, not IP-based rate limits, and do not stop distributed or human-driven abuse.
+- The email queue applies deduplication and recipient-level delivery limits. These reduce notification floods but do not guarantee inbox placement.
+- Prefilled tracking URLs contain the Order ID and customer contact in the query string. The lookup page removes those values from the visible URL after reading them, but the original link itself remains sensitive and must not be posted publicly.
+- The email queue retries failed sends up to four attempts. A rare interruption after MailApp accepts a message but before the queue row is marked Sent can result in a duplicate retry.
+- Customer and owner transactional email is deduplicated by event. The worker sends at most one email to the same recipient every two minutes and no more than eight in a rolling 24-hour window; excess jobs remain queued with a future NextAttemptAt rather than being discarded.
+- These controls reduce accidental bursts but cannot guarantee inbox placement or prevent a recipient's mail provider from classifying messages as spam.
+- Payment verification is separate from payment completion. The backend checks that the recorded payment summary matches the transaction ledger before marking it verified.

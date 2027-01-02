@@ -23,7 +23,9 @@ var ORDER_HEADERS = [
   'OrderID', 'Timestamp', 'Name', 'Contact', 'Item Type', 'Quantity',
   'Sizes', 'Design Details', 'Needed By', 'Budget Range', 'Status', 'Owner Note',
   'Design File', 'Upload Token Hash', 'Agreed Total', 'Payment Method',
-  'Amount Paid', 'Payment Status'
+  'Amount Paid', 'Payment Status', 'Payment Verified', 'Payment Verified At',
+  'Payment Verified By', 'Payment Notice Status', 'Payment Notice Channel',
+  'Confirmed Deadline'
 ];
 var PAYMENT_SHEET = 'PaymentHistory';
 var PAYMENT_HEADERS = ['Timestamp', 'OrderID', 'Amount', 'Method', 'Reference', 'Recorded By'];
@@ -171,6 +173,19 @@ function setSiteOpen_(open) {
   }
   if (!found) sheet.appendRow(['SiteOpen', open ? 'TRUE' : 'FALSE']);
 }
+function isIsoDateString_(value) {
+  var match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return false;
+  var year = Number(match[1]);
+  var month = Number(match[2]);
+  var day = Number(match[3]);
+  if (year < 2000 || year > 2100) return false;
+  var date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day;
+}
+
 function getDesignFolder_() {
   var folders = DriveApp.getFoldersByName(DESIGN_FOLDER_NAME);
   var folder = folders.hasNext() ? folders.next() : DriveApp.createFolder(DESIGN_FOLDER_NAME);
@@ -374,6 +389,7 @@ function recordOrderActivity_(orderId, actor, previousStatus, newStatus, change)
     sheet.setFrozenRows(1);
   }
   sheet.appendRow([new Date(), orderId, actor, previousStatus, newStatus, change]);
+  return sheet.getLastRow();
 }
 
 /** Creates a dated copy of the active order spreadsheet in a restricted Drive folder. */
@@ -405,6 +421,519 @@ function installDailyBackupTrigger() {
   return 'Daily backup trigger installed. Confirm the first backup appears in Drive.';
 }
 
+
+/* ---------- Private management portal authentication ---------- */
+/*
+ * Required Script Properties:
+ *   PORTAL_WORKER_SECRET — shared only with the Cloudflare Worker
+ *   PORTAL_OWNER_EMAIL   — approved owner identity
+ *   PORTAL_ADMIN_EMAIL   — approved administrator identity
+ *
+ * The Worker calls the two portal login-code actions below. For all
+ * management actions it injects portalWorkerSecret + portalRole on the
+ * server side. Never expose PORTAL_WORKER_SECRET to browser JavaScript.
+ */
+
+function isTrustedPortalWorker_(p) {
+  return constantTimeEquals_(
+    String((p && p.portalWorkerSecret) || ''),
+    getSecret_('PORTAL_WORKER_SECRET')
+  );
+}
+
+function portalRoleForEmail_(email) {
+  var normalized = String(email || '').trim().toLowerCase();
+  if (!normalized) return '';
+  var ownerEmail = getSecret_('PORTAL_OWNER_EMAIL').toLowerCase();
+  var adminEmail = getSecret_('PORTAL_ADMIN_EMAIL').toLowerCase();
+
+  // Admin is checked first in case the same address was accidentally entered
+  // in both properties. The two roles should nevertheless use distinct emails.
+  if (adminEmail && constantTimeEquals_(normalized, adminEmail)) return 'admin';
+  if (ownerEmail && constantTimeEquals_(normalized, ownerEmail)) return 'owner';
+  return '';
+}
+
+function portalOtpCacheKey_(prefix, email) {
+  return 'jt_portal_' + prefix + '_' + hashToken_(String(email || '').toLowerCase()).slice(0, 40);
+}
+
+function requestPortalLoginCode_(p) {
+  if (!isTrustedPortalWorker_(p)) return errorOut_('Unauthorized portal service.');
+
+  var email = String(p.email || '').trim().toLowerCase();
+  var role = portalRoleForEmail_(email);
+  if (!role) return errorOut_('This email is not authorized for the management portal.');
+
+  var cache = CacheService.getScriptCache();
+  var otpKey = portalOtpCacheKey_('otp', email);
+  var cooldownKey = portalOtpCacheKey_('cooldown', email);
+  var rateKey = portalOtpCacheKey_('rate', email);
+  var lockoutKey = portalOtpCacheKey_('lockout', email);
+  var lock = LockService.getScriptLock();
+  var locked = false;
+
+  try {
+    lock.waitLock(5000);
+    locked = true;
+    if (cache.get(lockoutKey)) {
+      return errorOut_('Too many incorrect codes. Please wait ten minutes before requesting another code.');
+    }
+    if (cache.get(cooldownKey)) {
+      return errorOut_('A verification code was sent recently. Please wait two minutes.');
+    }
+    var recentRequests = Number(cache.get(rateKey) || 0);
+    if (recentRequests >= 3) {
+      return errorOut_('Too many verification requests. Try again in ten minutes.');
+    }
+
+    // Apps Script UUIDs are generated from a cryptographically strong source.
+    var hex = Utilities.getUuid().replace(/-/g, '').substring(0, 8);
+    var code = String((parseInt(hex, 16) % 900000) + 100000);
+    var salt = Utilities.getUuid();
+    var now = Date.now();
+    var record = {
+      hash: hashToken_(email + '|' + code + '|' + salt),
+      salt: salt,
+      role: role,
+      expiresAt: now + (10 * 60 * 1000),
+      attempts: 0
+    };
+
+    cache.put(otpKey, JSON.stringify(record), 600);
+
+    // Send immediately: login codes must not sit behind ordinary transactional
+    // email throttling. This action is callable only by the secret-bearing Worker.
+    MailApp.sendEmail({
+      to: email,
+      subject: 'Your Jueh Tailoring portal verification code',
+      body: 'Your Jueh Tailoring management portal verification code is: ' + code +
+        '\n\nThis code expires in 10 minutes and can be used once. Do not share it.' +
+        '\n\nIf you did not request this code, you can ignore this email.',
+      name: 'Jueh Tailoring'
+    });
+
+    // Start resend limits only after MailApp accepts the message. A failed
+    // delivery must not consume the user's cooldown or request allowance.
+    try {
+      cache.put(cooldownKey, '1', 120);
+      cache.put(rateKey, String(recentRequests + 1), 600);
+    } catch (rateErr) {
+      Logger.log('Portal email sent; resend-limit cache warning: ' +
+        (rateErr && rateErr.message ? rateErr.message : rateErr));
+    }
+
+    return jsonOut_({ status: 'ok', message: 'Verification code sent.' });
+  } catch (err) {
+    try { cache.remove(otpKey); } catch (ignoreCache) {}
+    Logger.log('Portal verification email error: ' + (err && err.message ? err.message : err));
+    return errorOut_('Could not send a verification code. Please try again later.');
+  } finally {
+    if (locked) {
+      try { lock.releaseLock(); } catch (ignoreLock) {}
+    }
+  }
+}
+
+function verifyPortalLoginCode_(p) {
+  if (!isTrustedPortalWorker_(p)) return errorOut_('Unauthorized portal service.');
+
+  var email = String(p.email || '').trim().toLowerCase();
+  var code = String(p.code || '').trim();
+  var currentRole = portalRoleForEmail_(email);
+  if (!currentRole || !/^\d{6}$/.test(code)) {
+    return errorOut_('The verification code is invalid or expired.');
+  }
+
+  var cache = CacheService.getScriptCache();
+  var otpKey = portalOtpCacheKey_('otp', email);
+  var lockoutKey = portalOtpCacheKey_('lockout', email);
+  var lock = LockService.getScriptLock();
+  var locked = false;
+
+  try {
+    lock.waitLock(5000);
+    locked = true;
+    if (cache.get(lockoutKey)) {
+      return errorOut_('Too many incorrect codes. Please wait ten minutes before trying again.');
+    }
+    var raw = cache.get(otpKey);
+    if (!raw) return errorOut_('The verification code is invalid or expired.');
+
+    var record;
+    try { record = JSON.parse(raw); }
+    catch (parseErr) {
+      cache.remove(otpKey);
+      return errorOut_('The verification code is invalid or expired.');
+    }
+
+    var remainingSeconds = Math.ceil((Number(record.expiresAt) - Date.now()) / 1000);
+    if (remainingSeconds <= 0 || record.role !== currentRole) {
+      cache.remove(otpKey);
+      return errorOut_('The verification code is invalid or expired.');
+    }
+    if (Number(record.attempts || 0) >= 5) {
+      cache.put(lockoutKey, '1', 600);
+      cache.remove(otpKey);
+      return errorOut_('Too many incorrect codes. Please wait ten minutes before trying again.');
+    }
+
+    var candidateHash = hashToken_(email + '|' + code + '|' + String(record.salt || ''));
+    if (!constantTimeEquals_(candidateHash, String(record.hash || ''))) {
+      record.attempts = Number(record.attempts || 0) + 1;
+      if (record.attempts >= 5) {
+        cache.put(lockoutKey, '1', 600);
+        cache.remove(otpKey);
+        return errorOut_('Too many incorrect codes. Please wait ten minutes before trying again.');
+      }
+      cache.put(otpKey, JSON.stringify(record), Math.max(1, Math.min(600, remainingSeconds)));
+      return errorOut_('The verification code is incorrect.');
+    }
+
+    // One-time use: remove the challenge before returning the verified role.
+    cache.remove(otpKey);
+    return jsonOut_({ status: 'ok', role: currentRole });
+  } catch (err) {
+    Logger.log('Portal verification check error: ' + (err && err.message ? err.message : err));
+    return errorOut_('Could not verify the code. Please try again.');
+  } finally {
+    if (locked) {
+      try { lock.releaseLock(); } catch (ignoreLock) {}
+    }
+  }
+}
+
+function authorizePortalAction_(action, p) {
+  var protectedActions = {
+    getOrders: true,
+    getAdminOrders: true,
+    recordPayment: true,
+    reconcilePaymentSummary: true,
+    markPaymentVerified: true,
+    getPaymentHistory: true,
+    setOrderDeadline: true,
+    updateOrder: true,
+    setSiteStatus: true,
+    ownerGetMessages: true,
+    ownerSendMessage: true,
+    getRoster: true,
+    getInbox: true,
+    getUnreadCounts: true,
+    getWebsiteAnalytics: true,
+    getDesignImage: true
+  };
+
+  if (!protectedActions[action]) return null;
+  if (!isTrustedPortalWorker_(p)) {
+    return errorOut_('Management access must go through the authenticated portal.');
+  }
+
+  var role = String(p.portalRole || '').trim().toLowerCase();
+  if (role !== 'owner' && role !== 'admin') {
+    return errorOut_('A valid portal session is required.');
+  }
+  if ((action === 'getAdminOrders' || action === 'setSiteStatus') && role !== 'admin') {
+    return errorOut_('Administrator access is required for this action.');
+  }
+  if ((action === 'getOrders' || action === 'getWebsiteAnalytics') && role !== 'owner') {
+    return errorOut_('Owner access is required for this action.');
+  }
+
+  // Existing business logic continues to use the established passcode helpers,
+  // but the real passcodes are loaded server-side only after Worker validation.
+  var serverPasscode = role === 'admin'
+    ? getSecret_('ADMIN_PASSCODE')
+    : getSecret_('OWNER_PASSCODE');
+  if (!serverPasscode) return errorOut_('Portal credentials are not configured.');
+
+  p.passcode = serverPasscode;
+  return null;
+}
+/* ---------- End private management portal authentication ---------- */
+
+
+
+function getWebsiteVisitsSheet_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName('WebsiteVisits');
+  if (!sheet) sheet = ss.insertSheet('WebsiteVisits');
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(['Timestamp', 'Entry Page', 'Referrer Domain']);
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+/**
+ * Public, anonymous website-entry counter.
+ * A random browser-tab token prevents duplicate counts during one tab session.
+ * The token is hashed for cache lookup and is never written to the spreadsheet.
+ */
+function recordWebsiteVisit_(p) {
+  var visitorId = String(p.visitorId || '').trim();
+  if (!/^[0-9a-f-]{32,40}$/i.test(visitorId)) {
+    return errorOut_('Invalid visitor session.');
+  }
+
+  var page = String(p.page || '').trim();
+  var allowedPages = ['Home', 'Order tracking', 'Privacy & terms'];
+  if (allowedPages.indexOf(page) === -1) return errorOut_('Invalid page.');
+
+  var referrer = String(p.referrer || '').trim().toLowerCase();
+  if (referrer.length > 120 || (referrer && !/^[a-z0-9.-]+$/.test(referrer))) {
+    referrer = '';
+  }
+
+  var cache = CacheService.getScriptCache();
+  var visitKey = 'jt_website_visit_' + hashToken_(visitorId).substring(0, 40);
+  var rateKey = 'jt_website_visit_rate_' + Math.floor(Date.now() / 300000);
+  var lock = LockService.getScriptLock();
+  var locked = false;
+
+  try {
+    lock.waitLock(5000);
+    locked = true;
+
+    if (cache.get(visitKey)) {
+      return jsonOut_({ status: 'ok', recorded: false, reason: 'already_counted' });
+    }
+
+    // Limit public writes to 50 new browser sessions per five-minute window.
+    // This is intentionally generous for the shop while reducing log abuse.
+    var rateCount = Number(cache.get(rateKey) || 0);
+    if (rateCount >= 50) {
+      return jsonOut_({ status: 'ok', recorded: false, reason: 'rate_limited' });
+    }
+
+    var sheet = getWebsiteVisitsSheet_();
+    sheet.appendRow([new Date(), page, referrer || 'Direct']);
+    cache.put(visitKey, '1', 21600);
+    cache.put(rateKey, String(rateCount + 1), 600);
+
+    return jsonOut_({ status: 'ok', recorded: true });
+  } catch (err) {
+    Logger.log('Website visit logging warning: ' + err.message);
+    return errorOut_('Visit could not be recorded.');
+  } finally {
+    if (locked) {
+      try { lock.releaseLock(); } catch (ignoreVisitLock) {}
+    }
+  }
+}
+
+function getWebsiteAnalytics_() {
+  var sheet = getWebsiteVisitsSheet_();
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) {
+    return jsonOut_({
+      status: 'ok',
+      visitsToday: 0,
+      visitsLast7Days: 0,
+      visitsAllTime: 0,
+      recentVisits: []
+    });
+  }
+
+  // Read a bounded history window for dashboard speed. The all-time count
+  // remains exact because each row represents one counted browser-tab session.
+  var startRow = Math.max(2, lastRow - 4999);
+  var rows = sheet.getRange(startRow, 1, lastRow - startRow + 1, 3).getValues();
+  var now = new Date();
+  var todayKey = Utilities.formatDate(now, 'Asia/Manila', 'yyyy-MM-dd');
+  var weekCutoff = now.getTime() - (7 * 24 * 60 * 60 * 1000);
+  var visitsToday = 0;
+  var visitsLast7Days = 0;
+  var recentVisits = [];
+
+  rows.forEach(function (row) {
+    var date = row[0] instanceof Date ? row[0] : new Date(row[0]);
+    if (isNaN(date.getTime())) return;
+
+    if (Utilities.formatDate(date, 'Asia/Manila', 'yyyy-MM-dd') === todayKey) {
+      visitsToday++;
+    }
+    if (date.getTime() >= weekCutoff && date.getTime() <= now.getTime()) {
+      visitsLast7Days++;
+    }
+
+    recentVisits.push({
+      timestamp: date.toISOString(),
+      page: String(row[1] || 'Website'),
+      referrer: String(row[2] || 'Direct')
+    });
+  });
+
+  recentVisits.sort(function (a, b) {
+    return new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime();
+  });
+
+  return jsonOut_({
+    status: 'ok',
+    visitsToday: visitsToday,
+    visitsLast7Days: visitsLast7Days,
+    visitsAllTime: lastRow - 1,
+    recentVisits: recentVisits.slice(0, 12)
+  });
+}
+
+
+/**
+ * Returns an attached design file to an authenticated Owner/Admin portal.
+ * Drive files remain private; the Apps Script service reads the bytes server-side.
+ */
+function getDesignImage_(p) {
+  var orderId = String(p.orderId || '').trim();
+  if (!orderId || orderId.length > 80) return errorOut_('Invalid order ID.');
+
+  var sheet = getOrdersSheet_();
+  var values = sheet.getDataRange().getValues();
+  if (!values || values.length < 2) return errorOut_('No design file is attached to this order.');
+
+  var headers = values[0].map(function (value) { return String(value || '').trim(); });
+  var orderIdColumn = headers.indexOf('OrderID');
+  if (orderIdColumn < 0) orderIdColumn = headers.indexOf('Order ID');
+  var designColumn = headers.indexOf('Design File');
+  if (orderIdColumn < 0 || designColumn < 0) {
+    return errorOut_('The order sheet is missing its design-file columns.');
+  }
+
+  var driveUrl = '';
+  for (var i = 1; i < values.length; i++) {
+    if (String(values[i][orderIdColumn] || '').trim() === orderId) {
+      driveUrl = String(values[i][designColumn] || '').trim();
+      break;
+    }
+  }
+  if (!driveUrl) return errorOut_('No design file is attached to this order.');
+
+  // Design File is written by this application from DriveApp.getUrl().
+  // Accept only Google Drive file URLs and extract the file ID.
+  if (!/^https:\/\/drive\.google\.com\//i.test(driveUrl)) {
+    return errorOut_('The saved design-file reference is invalid.');
+  }
+  var idMatch = driveUrl.match(/\/file\/d\/([A-Za-z0-9_-]{25,})/) ||
+    driveUrl.match(/[?&]id=([A-Za-z0-9_-]{25,})/);
+  if (!idMatch) return errorOut_('The saved design-file reference is invalid.');
+
+  try {
+    var folderIterator = DriveApp.getFoldersByName(DESIGN_FOLDER_NAME);
+    if (!folderIterator.hasNext()) return errorOut_('The design storage folder could not be found.');
+    var designFolderIds = {};
+    while (folderIterator.hasNext()) designFolderIds[folderIterator.next().getId()] = true;
+    var file = DriveApp.getFileById(idMatch[1]);
+
+    // Do not turn this endpoint into a general Drive-file reader. The file
+    // must be inside one of the shop's specifically named private design folders.
+    // Checking every exact-name folder also handles older duplicate folders.
+    var parents = file.getParents();
+    var belongsToDesignFolder = false;
+    while (parents.hasNext()) {
+      if (designFolderIds[parents.next().getId()]) {
+        belongsToDesignFolder = true;
+        break;
+      }
+    }
+    if (!belongsToDesignFolder) return errorOut_('The design file is not in the shop design folder.');
+
+    var mimeType = String(file.getMimeType() || '').toLowerCase();
+    if (!Object.prototype.hasOwnProperty.call(ALLOWED_MIME_TYPES, mimeType)) {
+      return errorOut_('This design file type cannot be previewed.');
+    }
+    if (Number(file.getSize()) > MAX_UPLOAD_BYTES) {
+      return errorOut_('This design file is larger than the supported 5 MB limit.');
+    }
+
+    // Drive thumbnails can be JPEGs even when the uploaded file is PNG or
+    // WEBP. Always return a MIME type that matches the bytes sent to the browser.
+    var blob = file.getBlob();
+    var responseMimeType = mimeType;
+    if (p.thumb && mimeType.indexOf('image/') === 0) {
+      try {
+        var thumbnail = file.getThumbnail();
+        if (thumbnail) {
+          var thumbnailMimeType = String(thumbnail.getContentType() || '').toLowerCase();
+          var thumbnailBytes = thumbnail.getBytes();
+          var supportedThumbnail = thumbnailMimeType === 'image/jpeg' ||
+            thumbnailMimeType === 'image/png' || thumbnailMimeType === 'image/webp';
+          if (supportedThumbnail && thumbnailBytes && thumbnailBytes.length > 0 &&
+              thumbnailBytes.length <= MAX_UPLOAD_BYTES) {
+            blob = thumbnail;
+            responseMimeType = thumbnailMimeType;
+          }
+        }
+      } catch (thumbnailError) {
+        // Use the original file if Drive cannot produce a supported thumbnail.
+      }
+    }
+
+    var bytes = blob.getBytes();
+    if (!Object.prototype.hasOwnProperty.call(ALLOWED_MIME_TYPES, responseMimeType)) {
+      blob = file.getBlob();
+      bytes = blob.getBytes();
+      responseMimeType = mimeType;
+    }
+    if (!bytes || !bytes.length || bytes.length > MAX_UPLOAD_BYTES) {
+      return errorOut_('The design file could not be read or is too large.');
+    }
+
+    return jsonOut_({
+      status: 'ok',
+      name: file.getName(),
+      mimeType: responseMimeType,
+      size: bytes.length,
+      data: Utilities.base64Encode(bytes)
+    });
+  } catch (err) {
+    Logger.log('Design file retrieval failed for order ' + orderId + ': ' + (err && err.message ? err.message : err));
+    return errorOut_('The design file could not be loaded. Check that it still exists in the shop Google Drive folder.');
+  }
+}
+
+/**
+ * Returns a customer's own attached design after matching the Order ID and
+ * original contact. The Drive file remains private and is read server-side.
+ */
+function getCustomerDesign_(p) {
+  var orderId = String(p.orderId || '').trim();
+  var contact = normalizeContact_(p.contact);
+  if (!orderId || orderId.length > 80 || !contact || contact.length > 150 || !validContact_(p.contact)) {
+    return errorOut_('Enter the Order ID and the contact used for this order.');
+  }
+  if (!publicRequestCooldown_('customer_design', orderId + '|' + contact, 3)) {
+    return errorOut_('Please wait a few seconds before checking this design again.');
+  }
+
+  var sheet = getOrdersSheet_();
+  var values = sheet.getDataRange().getValues();
+  if (!values || values.length < 2) return errorOut_('No matching order was found.');
+
+  var headers = values[0].map(function (value) { return String(value || '').trim(); });
+  var orderIdColumn = headers.indexOf('OrderID');
+  if (orderIdColumn < 0) orderIdColumn = headers.indexOf('Order ID');
+  var contactColumn = headers.indexOf('Contact');
+  var designColumn = headers.indexOf('Design File');
+  if (orderIdColumn < 0 || contactColumn < 0 || designColumn < 0) {
+    return errorOut_('The order record is missing required fields.');
+  }
+
+  for (var i = 1; i < values.length; i++) {
+    if (String(values[i][orderIdColumn] || '').trim() !== orderId) continue;
+    if (normalizeContact_(values[i][contactColumn]) !== contact) {
+      return errorOut_('No matching order was found. Check your Order ID and contact info.');
+    }
+
+    if (!String(values[i][designColumn] || '').trim()) {
+      return jsonOut_({ status: 'ok', hasFile: false });
+    }
+
+    var result = getDesignImage_({ orderId: orderId, thumb: true });
+    if (result && result.status === 'ok') result.hasFile = true;
+    return result;
+  }
+
+  return errorOut_('No matching order was found. Check your Order ID and contact info.');
+}
+
 function handleRequest_(p, method) {
   var action = String(p.action || '').trim();
   method = String(method || 'GET').toUpperCase();
@@ -412,8 +941,31 @@ function handleRequest_(p, method) {
   if (action === 'getSiteStatus') return jsonOut_({ status: 'ok', open: siteIsOpen_() });
   if (method !== 'POST') return errorOut_('This action requires POST.');
 
+  // Email-code login is available only to the trusted Cloudflare Worker.
+  if (action === 'portalRequestLoginCode') return requestPortalLoginCode_(p);
+  if (action === 'portalVerifyLoginCode') return verifyPortalLoginCode_(p);
+
+  // Anonymous visitor counting is public; dashboard analytics remains protected.
+  if (action === 'recordWebsiteVisit') return recordWebsiteVisit_(p);
+
+  // Every management operation must be forwarded by the authenticated Worker.
+  // Public customer actions (newOrder, lookupOrder, chat, recovery, uploads and
+  // customer messages) remain available through the existing public website.
+  var portalAuthorizationError = authorizePortalAction_(action, p);
+  if (portalAuthorizationError) return portalAuthorizationError;
+
+  if (action === 'getWebsiteAnalytics') return getWebsiteAnalytics_();
+  if (action === 'getDesignImage') return getDesignImage_(p);
+  if (action === 'getCustomerDesign') return getCustomerDesign_(p);
+
   if (action === 'newOrder') {
     if (!siteIsOpen_()) return errorOut_('Orders are currently paused. Please check back later.');
+    // Hidden honeypot field: ordinary customers leave it blank; many simple
+    // form bots fill every input they can discover.
+    if (String(p.website || '').trim()) {
+      Logger.log('Rejected public order submission by honeypot.');
+      return errorOut_('The order could not be submitted. Please refresh the page and try again.');
+    }
     var name = String(p.name || '').trim();
     var contact = String(p.contact || '').trim();
     var itemType = String(p.itemType || '').trim();
@@ -422,6 +974,10 @@ function handleRequest_(p, method) {
     if (!validContact_(contact)) return errorOut_('Enter a valid phone number or email.');
     if (!itemType || itemType.length > 100) return errorOut_('Select a valid item type.');
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > 1000) return errorOut_('Quantity must be between 1 and 1000.');
+    var requestedDeadline = String(p.deadline || '').trim();
+    if (requestedDeadline && !isIsoDateString_(requestedDeadline)) {
+      return errorOut_('Choose a valid needed-by date.');
+    }
 
     var cacheKey = 'new_order_' + hashToken_(normalizeContact_(contact)).slice(0, 40);
     var cache = null;
@@ -452,7 +1008,7 @@ function handleRequest_(p, method) {
       ordersSheet.appendRow([
         orderId, new Date(), safeText_(name, 100), storedContact,
         safeText_(itemType, 100), quantity, safeText_(p.sizes, 500),
-        safeText_(p.details, 1500), safeText_(p.deadline, 20),
+        safeText_(p.details, 1500), requestedDeadline,
         safeText_(p.budget, 100), 'New', '', '', hashToken_(uploadToken)
       ]);
       // The cache is only a duplicate-submission guard. A cache outage must
@@ -473,7 +1029,7 @@ function handleRequest_(p, method) {
     try {
       emailNotifications = queueOrderCreatedEmails_({
         name: name, contact: contact, itemType: itemType,
-        quantity: quantity, orderId: orderId
+        quantity: quantity, orderId: orderId, deadline: requestedDeadline
       });
     } catch (emailErr) {
       Logger.log('Order email enqueue warning for ' + orderId + ': ' + emailErr.message);
@@ -503,51 +1059,54 @@ function handleRequest_(p, method) {
     if (!publicRequestCooldown_('lookup', lookupId + '|' + lookupContact, 3)) {
       return errorOut_('Please wait a few seconds before checking this order again.');
     }
-    var lookupSheetData = getOrdersSheet_().getDataRange().getValues();
-    var lookupHeaders = (lookupSheetData[0] || []).map(function (header) {
-      return String(header || '').trim();
-    });
-    var lookupCol = {
+    var lookupSheet = getOrdersSheet_();
+    var data = lookupSheet.getDataRange().getValues();
+    var lookupHeaders = (data[0] || []).map(function (header) { return String(header || '').trim(); });
+    var lookupColumns = {
       orderId: lookupHeaders.indexOf('OrderID'),
       timestamp: lookupHeaders.indexOf('Timestamp'),
       contact: lookupHeaders.indexOf('Contact'),
-      itemType: lookupHeaders.indexOf('Item Type'),
+      item: lookupHeaders.indexOf('Item Type'),
       quantity: lookupHeaders.indexOf('Quantity'),
       neededBy: lookupHeaders.indexOf('Needed By'),
       status: lookupHeaders.indexOf('Status'),
       ownerNote: lookupHeaders.indexOf('Owner Note'),
-      agreedTotal: lookupHeaders.indexOf('Agreed Total'),
-      amountPaid: lookupHeaders.indexOf('Amount Paid'),
-      paymentStatus: lookupHeaders.indexOf('Payment Status')
+      total: lookupHeaders.indexOf('Agreed Total'),
+      paid: lookupHeaders.indexOf('Amount Paid'),
+      paymentStatus: lookupHeaders.indexOf('Payment Status'),
+      paymentVerified: lookupHeaders.indexOf('Payment Verified'),
+      paymentVerifiedAt: lookupHeaders.indexOf('Payment Verified At'),
+      confirmedDeadline: lookupHeaders.indexOf('Confirmed Deadline')
     };
-    if (lookupCol.orderId < 0 || lookupCol.contact < 0 ||
-        lookupCol.agreedTotal < 0 || lookupCol.amountPaid < 0 ||
-        lookupCol.paymentStatus < 0) {
-      return errorOut_('The order sheet is missing required payment columns. Please check the Orders sheet headers.');
+    if (lookupColumns.orderId < 0 || lookupColumns.contact < 0 ||
+        lookupColumns.total < 0 || lookupColumns.paid < 0 || lookupColumns.paymentStatus < 0) {
+      return errorOut_('Order lookup is temporarily unavailable because required order fields are missing.');
     }
-    for (var r = 1; r < lookupSheetData.length; r++) {
-      var row = lookupSheetData[r];
-      if (String(row[lookupCol.orderId]) === lookupId &&
-          normalizeContact_(row[lookupCol.contact]) === lookupContact) {
-        var lookupTotal = Number(row[lookupCol.agreedTotal]) || 0;
-        var lookupPaid = Number(row[lookupCol.amountPaid]) || 0;
-        var lookupBalanceCents = Math.max(0, Math.round(lookupTotal * 100) - Math.round(lookupPaid * 100));
-        var lookupPaymentStatus = lookupTotal > 0
-          ? (lookupBalanceCents === 0 ? 'Paid' : (lookupPaid > 0 ? 'Partially paid' : 'Unpaid'))
-          : 'Quotation pending';
+    for (var r = 1; r < data.length; r++) {
+      var row = data[r];
+      if (String(row[lookupColumns.orderId]) === lookupId &&
+          normalizeContact_(row[lookupColumns.contact]) === lookupContact) {
+        var agreedTotal = Number(row[lookupColumns.total]) || 0;
+        var amountPaid = Number(row[lookupColumns.paid]) || 0;
+        var balance = Math.max(0, Math.round((agreedTotal - amountPaid) * 100) / 100);
+        var derivedPaymentStatus = agreedTotal <= 0 ? 'Quotation pending' :
+          balance <= 0 ? 'Paid' : amountPaid > 0 ? 'Partially paid' : 'Unpaid';
         return jsonOut_({
           status: 'ok',
           order: {
-            'OrderID': String(row[lookupCol.orderId] || ''),
-            'Timestamp': row[lookupCol.timestamp] instanceof Date ? row[lookupCol.timestamp].toISOString() : row[lookupCol.timestamp],
-            'Item Type': row[lookupCol.itemType] || '',
-            'Quantity': row[lookupCol.quantity] || '',
-            'Needed By': row[lookupCol.neededBy] || '',
-            'Status': row[lookupCol.status] || 'New',
-            'Owner Note': row[lookupCol.ownerNote] || '',
-            'Agreed Total': lookupTotal,
-            'Amount Paid': lookupPaid,
-            'Payment Status': lookupPaymentStatus
+            'OrderID': String(row[lookupColumns.orderId] || ''),
+            'Timestamp': row[lookupColumns.timestamp] instanceof Date ? row[lookupColumns.timestamp].toISOString() : row[lookupColumns.timestamp],
+            'Item Type': row[lookupColumns.item] == null ? '' : row[lookupColumns.item],
+            'Quantity': row[lookupColumns.quantity] == null ? '' : row[lookupColumns.quantity],
+            'Needed By': row[lookupColumns.neededBy] == null ? '' : row[lookupColumns.neededBy],
+            'Confirmed Deadline': lookupColumns.confirmedDeadline >= 0 ? (row[lookupColumns.confirmedDeadline] || '') : '',
+            'Status': row[lookupColumns.status] || 'New',
+            'Owner Note': row[lookupColumns.ownerNote] || '',
+            'Agreed Total': agreedTotal,
+            'Amount Paid': amountPaid,
+            'Payment Status': derivedPaymentStatus,
+            'Payment Verified': String(row[lookupColumns.paymentVerified] || '').toLowerCase() === 'true',
+            'Payment Verified At': row[lookupColumns.paymentVerifiedAt] instanceof Date ? row[lookupColumns.paymentVerifiedAt].toISOString() : row[lookupColumns.paymentVerifiedAt] || ''
           }
         });
       }
@@ -660,8 +1219,14 @@ function handleRequest_(p, method) {
     });
   }
 
-  if (action === 'getOrders') {
-    if (!isOwnerOrAdmin_(p.passcode)) return errorOut_('Invalid passcode.');
+  if (action === 'getOrders' || action === 'getAdminOrders') {
+    // Owner and admin dashboards can read orders, but the admin page must
+    // authenticate with the distinct ADMIN_PASSCODE.
+    if (action === 'getAdminOrders') {
+      if (!isAdmin_(p.passcode)) return errorOut_('Invalid admin passcode.');
+    } else if (!isOwnerOrAdmin_(p.passcode)) {
+      return errorOut_('Invalid passcode.');
+    }
     var orderSheet = getOrdersSheet_();
     var all = orderSheet.getDataRange().getValues();
     var headers = all[0] || ORDER_HEADERS;
@@ -689,8 +1254,10 @@ function handleRequest_(p, method) {
     if (!isFinite(amount) || amount < 0 || amount > 10000000) return errorOut_('Enter a valid payment amount.');
     if (amount > 0 && ['GCash', 'Cash'].indexOf(method) === -1) return errorOut_('Choose GCash or Cash for a received payment.');
     if (amount === 0 && !method) method = '';
+
     var paymentLock = LockService.getScriptLock();
     var paymentLocked = false;
+    var recordedPayment = null;
     try {
       paymentLock.waitLock(10000);
       paymentLocked = true;
@@ -699,10 +1266,13 @@ function handleRequest_(p, method) {
       var orderRow = -1;
       var sheetHeaders = (orderData[0] || []).map(function (header) { return String(header || '').trim(); });
       var orderIdCol = sheetHeaders.indexOf('OrderID');
+      var nameCol = sheetHeaders.indexOf('Name');
+      var contactCol = sheetHeaders.indexOf('Contact');
       var totalCol = sheetHeaders.indexOf('Agreed Total') + 1;
       var methodCol = sheetHeaders.indexOf('Payment Method') + 1;
       var paidCol = sheetHeaders.indexOf('Amount Paid') + 1;
       var statusCol = sheetHeaders.indexOf('Payment Status') + 1;
+      var deadlineCol = sheetHeaders.indexOf('Confirmed Deadline');
       if (orderIdCol < 0 || totalCol < 1 || methodCol < 1 || paidCol < 1 || statusCol < 1) {
         return errorOut_('Payment columns are missing from the Orders sheet. Refresh the sheet headers before recording a payment.');
       }
@@ -710,6 +1280,7 @@ function handleRequest_(p, method) {
         if (String(orderData[pi][orderIdCol]) === targetId) { orderRow = pi + 1; break; }
       }
       if (orderRow < 0) return errorOut_('Order not found.');
+
       var previousTotal = Number(orderData[orderRow - 1][totalCol - 1]) || 0;
       var paidBefore = Number(orderData[orderRow - 1][paidCol - 1]) || 0;
       var currentTotalCents = Math.round((total || previousTotal) * 100);
@@ -725,6 +1296,7 @@ function handleRequest_(p, method) {
           (remainingCents / 100).toFixed(2) + '. Already recorded as paid: PHP ' +
           (paidBeforeCents / 100).toFixed(2) + '.');
       }
+
       var currentTotal = currentTotalCents / 100;
       var paymentSheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(PAYMENT_SHEET);
       if (!paymentSheet) {
@@ -732,22 +1304,272 @@ function handleRequest_(p, method) {
         paymentSheet.appendRow(PAYMENT_HEADERS);
         paymentSheet.setFrozenRows(1);
       }
-      if (amount > 0) paymentSheet.appendRow([new Date(), targetId, amount, method, reference, isAdmin_(p.passcode) ? 'Admin' : 'Owner']);
-      var paidAfter = (paidBeforeCents + amountCents) / 100;
-      var balance = Math.max(0, (currentTotalCents - paidBeforeCents - amountCents) / 100);
+      var paymentHistoryRow = 0;
+      if (amount > 0) {
+        paymentSheet.appendRow([new Date(), targetId, amountCents / 100, method, reference, isAdmin_(p.passcode) ? 'Admin' : 'Owner']);
+        paymentHistoryRow = paymentSheet.getLastRow();
+      }
+
+      var paidAfterCents = paidBeforeCents + amountCents;
+      var paidAfter = paidAfterCents / 100;
+      var balance = Math.max(0, (currentTotalCents - paidAfterCents) / 100);
       var paymentStatus = balance <= 0 ? 'Paid' : paidAfter > 0 ? 'Partially paid' : 'Unpaid';
       orderSheet.getRange(orderRow, totalCol).setValue(currentTotal);
       if (amount > 0) orderSheet.getRange(orderRow, methodCol).setValue(method);
       orderSheet.getRange(orderRow, paidCol).setValue(paidAfter);
       orderSheet.getRange(orderRow, statusCol).setValue(paymentStatus);
       SpreadsheetApp.flush();
-      return jsonOut_({status:'ok', total:currentTotal, paid:paidAfter, balance:balance, paymentStatus:paymentStatus});
+
+      recordedPayment = {
+        orderId: targetId,
+        name: nameCol >= 0 ? String(orderData[orderRow - 1][nameCol] || 'Customer') : 'Customer',
+        contact: contactCol >= 0 ? String(orderData[orderRow - 1][contactCol] || '') : '',
+        total: currentTotal,
+        amount: amountCents / 100,
+        paid: paidAfter,
+        balance: balance,
+        paymentStatus: paymentStatus,
+        transactionRow: paymentHistoryRow,
+        confirmedDeadline: deadlineCol >= 0 ? String(orderData[orderRow - 1][deadlineCol] || '') : ''
+      };
     } catch (paymentErr) {
       Logger.log('Payment record error for ' + targetId + ': ' + paymentErr.message);
       return errorOut_('Payment could not be recorded. Check the payment history before trying again.');
     } finally {
       if (paymentLocked) { try { paymentLock.releaseLock(); } catch (ignorePaymentLock) {} }
     }
+
+    if (!recordedPayment) return errorOut_('Payment could not be recorded.');
+    var paymentEmailNotification = { queued: false, reason: amount > 0 ? 'not_queued' : 'quote_only' };
+    if (amount > 0) {
+      try {
+        paymentEmailNotification = queuePaymentRecordedEmail_(recordedPayment);
+      } catch (paymentEmailErr) {
+        Logger.log('Payment email enqueue warning for ' + targetId + ': ' + paymentEmailErr.message);
+        paymentEmailNotification = { queued: false, reason: 'queue_error' };
+      }
+    }
+    return jsonOut_({
+      status: 'ok',
+      total: recordedPayment.total,
+      paid: recordedPayment.paid,
+      balance: recordedPayment.balance,
+      paymentStatus: recordedPayment.paymentStatus,
+      emailNotification: paymentEmailNotification
+    });
+  }
+
+  if (action === 'reconcilePaymentSummary') {
+    if (!isOwnerOrAdmin_(p.passcode)) return errorOut_('Invalid passcode.');
+    var reconcileId = String(p.orderId || '').trim();
+    if (!reconcileId || reconcileId.length > 80) return errorOut_('Invalid order ID.');
+    var reconcileLock = LockService.getScriptLock();
+    var reconcileLocked = false;
+    try {
+      reconcileLock.waitLock(10000);
+      reconcileLocked = true;
+      var reconcileSheet = getOrdersSheet_();
+      var reconcileData = reconcileSheet.getDataRange().getValues();
+      var reconcileHeaders = (reconcileData[0] || []).map(function (h) { return String(h || '').trim(); });
+      var idCol = reconcileHeaders.indexOf('OrderID');
+      var totalCol = reconcileHeaders.indexOf('Agreed Total') + 1;
+      var methodCol = reconcileHeaders.indexOf('Payment Method') + 1;
+      var paidCol = reconcileHeaders.indexOf('Amount Paid') + 1;
+      var statusCol = reconcileHeaders.indexOf('Payment Status') + 1;
+      if (idCol < 0 || totalCol < 1 || methodCol < 1 || paidCol < 1 || statusCol < 1) return errorOut_('Required payment columns are missing.');
+      var targetRow = -1;
+      for (var ri = 1; ri < reconcileData.length; ri++) {
+        if (String(reconcileData[ri][idCol]) === reconcileId) { targetRow = ri + 1; break; }
+      }
+      if (targetRow < 0) return errorOut_('Order not found.');
+      var historySheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(PAYMENT_SHEET);
+      if (!historySheet || historySheet.getLastRow() < 2) return errorOut_('No payment transactions are recorded for this order.');
+      var historyRows = historySheet.getDataRange().getValues();
+      var sumCents = 0;
+      var methods = {};
+      var count = 0;
+      for (var hi = 1; hi < historyRows.length; hi++) {
+        if (String(historyRows[hi][1]) !== reconcileId) continue;
+        var cents = Math.round((Number(historyRows[hi][2]) || 0) * 100);
+        if (cents < 0) return errorOut_('A transaction has an invalid negative amount.');
+        sumCents += cents;
+        var transactionMethod = String(historyRows[hi][3] || '').trim();
+        if (transactionMethod) methods[transactionMethod] = true;
+        count++;
+      }
+      if (!count) return errorOut_('No payment transactions are recorded for this order.');
+      var totalCents = Math.round((Number(reconcileData[targetRow - 1][totalCol - 1]) || 0) * 100);
+      if (totalCents <= 0) return errorOut_('Save the agreed total before reconciling payments.');
+      if (sumCents > totalCents) return errorOut_('Recorded transactions exceed the agreed total. Review this order manually; no changes were made.');
+      var paid = sumCents / 100;
+      var balance = (totalCents - sumCents) / 100;
+      var paymentStatus = balance === 0 ? 'Paid' : paid > 0 ? 'Partially paid' : 'Unpaid';
+      var methodNames = Object.keys(methods);
+      var method = methodNames.length === 1 ? methodNames[0] : methodNames.length > 1 ? 'Mixed' : '';
+      reconcileSheet.getRange(targetRow, paidCol).setValue(paid);
+      reconcileSheet.getRange(targetRow, statusCol).setValue(paymentStatus);
+      if (method) reconcileSheet.getRange(targetRow, methodCol).setValue(method);
+      SpreadsheetApp.flush();
+      return jsonOut_({status:'ok', total:totalCents / 100, paid:paid, balance:balance, paymentStatus:paymentStatus, method:method, transactionCount:count});
+    } catch (reconcileErr) {
+      Logger.log('Payment reconciliation error for ' + reconcileId + ': ' + reconcileErr.message);
+      return errorOut_('Could not reconcile this order. No further action should be taken until the order is checked.');
+    } finally {
+      if (reconcileLocked) { try { reconcileLock.releaseLock(); } catch (ignoreReconcileLock) {} }
+    }
+  }
+
+  if (action === 'markPaymentVerified') {
+    if (!isOwnerOrAdmin_(p.passcode)) return errorOut_('Invalid passcode.');
+    var verifyOrderId = String(p.orderId || '').trim();
+    if (!verifyOrderId || verifyOrderId.length > 80) return errorOut_('Invalid order ID.');
+
+    var verifyLock = LockService.getScriptLock();
+    var verifyLocked = false;
+    var verifyOrder = null;
+    var verifyExisting = false;
+    try {
+      verifyLock.waitLock(10000);
+      verifyLocked = true;
+      var verifySheet = getOrdersSheet_();
+      var verifyData = verifySheet.getDataRange().getValues();
+      var verifyHeaders = (verifyData[0] || []).map(function (h) { return String(h || '').trim(); });
+      var verifyCols = {
+        orderId: verifyHeaders.indexOf('OrderID'),
+        name: verifyHeaders.indexOf('Name'),
+        contact: verifyHeaders.indexOf('Contact'),
+        total: verifyHeaders.indexOf('Agreed Total'),
+        paid: verifyHeaders.indexOf('Amount Paid'),
+        verified: verifyHeaders.indexOf('Payment Verified') + 1,
+        verifiedAt: verifyHeaders.indexOf('Payment Verified At') + 1,
+        verifiedBy: verifyHeaders.indexOf('Payment Verified By') + 1,
+        noticeStatus: verifyHeaders.indexOf('Payment Notice Status') + 1,
+        noticeChannel: verifyHeaders.indexOf('Payment Notice Channel') + 1
+      };
+      if (verifyCols.orderId < 0 || verifyCols.name < 0 || verifyCols.contact < 0 ||
+          verifyCols.total < 0 || verifyCols.paid < 0 || verifyCols.verified < 1 ||
+          verifyCols.verifiedAt < 1 || verifyCols.verifiedBy < 1 ||
+          verifyCols.noticeStatus < 1 || verifyCols.noticeChannel < 1) {
+        return errorOut_('Payment verification fields are unavailable. Refresh the order and try again.');
+      }
+
+      var verifyRowNumber = -1;
+      for (var v = 1; v < verifyData.length; v++) {
+        if (String(verifyData[v][verifyCols.orderId]) === verifyOrderId) {
+          verifyRowNumber = v + 1;
+          break;
+        }
+      }
+      if (verifyRowNumber < 0) return errorOut_('Order not found.');
+
+      var verifyRow = verifyData[verifyRowNumber - 1];
+      var alreadyVerified = String(verifyRow[verifyCols.verified - 1]).toLowerCase() === 'true';
+      if (alreadyVerified) {
+        return jsonOut_({
+          status: 'ok',
+          alreadyVerified: true,
+          verifiedAt: verifyRow[verifyCols.verifiedAt - 1] instanceof Date
+            ? verifyRow[verifyCols.verifiedAt - 1].toISOString()
+            : verifyRow[verifyCols.verifiedAt - 1] || '',
+          notificationStatus: String(verifyRow[verifyCols.noticeStatus - 1] || 'Not recorded'),
+          notificationChannel: String(verifyRow[verifyCols.noticeChannel - 1] || '')
+        });
+      }
+
+      var totalCents = Math.round((Number(verifyRow[verifyCols.total]) || 0) * 100);
+      var paidCents = Math.round((Number(verifyRow[verifyCols.paid]) || 0) * 100);
+      if (totalCents <= 0) return errorOut_('Save the agreed order total before verifying a payment.');
+      if (paidCents <= 0) return errorOut_('No payment has been recorded for this order yet.');
+      if (paidCents > totalCents) return errorOut_('The recorded payment exceeds the agreed total. Review the order before verifying.');
+
+      // Require the transaction ledger to agree with the order summary. The
+      // owner should reconcile mismatches in the dashboard before verification.
+      var verifyHistorySheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(PAYMENT_SHEET);
+      if (!verifyHistorySheet || verifyHistorySheet.getLastRow() < 2) {
+        return errorOut_('No payment transactions were found. Record the payment in the owner dashboard before verifying.');
+      }
+      var verifyHistoryRows = verifyHistorySheet.getDataRange().getValues();
+      var verifyHistoryCents = 0;
+      var verifyHistoryCount = 0;
+      for (var vh = 1; vh < verifyHistoryRows.length; vh++) {
+        if (String(verifyHistoryRows[vh][1]) !== verifyOrderId) continue;
+        verifyHistoryCents += Math.round((Number(verifyHistoryRows[vh][2]) || 0) * 100);
+        verifyHistoryCount++;
+      }
+      if (!verifyHistoryCount || verifyHistoryCents !== paidCents) {
+        return errorOut_('Payment records do not match the order summary. Select Verify payment records and reconcile the discrepancy first.');
+      }
+
+      var verifiedAt = new Date();
+      var verifiedBy = isAdmin_(p.passcode) ? 'Admin' : 'Owner';
+      verifySheet.getRange(verifyRowNumber, verifyCols.verified).setValue(true);
+      verifySheet.getRange(verifyRowNumber, verifyCols.verifiedAt).setValue(verifiedAt);
+      verifySheet.getRange(verifyRowNumber, verifyCols.verifiedBy).setValue(verifiedBy);
+      verifySheet.getRange(verifyRowNumber, verifyCols.noticeStatus).setValue('Processing');
+      verifySheet.getRange(verifyRowNumber, verifyCols.noticeChannel).setValue('');
+      SpreadsheetApp.flush();
+
+      verifyOrder = {
+        orderId: verifyOrderId,
+        name: String(verifyRow[verifyCols.name] || 'Customer'),
+        contact: normalizeContact_(verifyRow[verifyCols.contact]),
+        total: totalCents / 100,
+        paid: paidCents / 100,
+        balance: (totalCents - paidCents) / 100,
+        paymentStatus: paidCents >= totalCents ? 'Paid in full' : 'Partially paid'
+      };
+    } catch (verifyErr) {
+      Logger.log('Payment verification failed for ' + verifyOrderId + ': ' + verifyErr.message);
+      return errorOut_('Payment verification could not be saved. Refresh the order and check its status before trying again.');
+    } finally {
+      if (verifyLocked) { try { verifyLock.releaseLock(); } catch (ignoreVerifyLock) {} }
+    }
+
+    // The verified flag is saved before contacting a provider. A repeated click
+    // cannot send another notice. Email uses the durable queue; phone contacts
+    // receive one TextBee attempt. Neither channel sends both messages.
+    var noticeResult = {channel:'None', status:'Not sent', reason:'No usable customer contact.'};
+    try {
+      noticeResult = sendPaymentVerifiedNotification_(verifyOrder);
+    } catch (noticeErr) {
+      Logger.log('Payment verification notice failed for ' + verifyOrderId + ': ' + noticeErr.message);
+      noticeResult = {channel:'None', status:'Failed', reason:'Notification service error.'};
+    }
+
+    var savedNoticeStatus = String(noticeResult.status || 'Not sent');
+    var savedNoticeChannel = String(noticeResult.channel || 'None');
+    var noticeLock = LockService.getScriptLock();
+    var noticeLocked = false;
+    try {
+      noticeLock.waitLock(10000);
+      noticeLocked = true;
+      var noticeSheet = getOrdersSheet_();
+      var noticeData = noticeSheet.getDataRange().getValues();
+      var noticeHeaders = (noticeData[0] || []).map(function (h) { return String(h || '').trim(); });
+      var noticeIdCol = noticeHeaders.indexOf('OrderID');
+      var noticeStatusCol = noticeHeaders.indexOf('Payment Notice Status') + 1;
+      var noticeChannelCol = noticeHeaders.indexOf('Payment Notice Channel') + 1;
+      for (var ns = 1; ns < noticeData.length; ns++) {
+        if (String(noticeData[ns][noticeIdCol]) !== verifyOrderId) continue;
+        noticeSheet.getRange(ns + 1, noticeStatusCol).setValue(savedNoticeStatus);
+        noticeSheet.getRange(ns + 1, noticeChannelCol).setValue(savedNoticeChannel);
+        break;
+      }
+      SpreadsheetApp.flush();
+    } catch (noticeSaveErr) {
+      Logger.log('Could not save payment notification state for ' + verifyOrderId + ': ' + noticeSaveErr.message);
+    } finally {
+      if (noticeLocked) { try { noticeLock.releaseLock(); } catch (ignoreNoticeLock) {} }
+    }
+
+    return jsonOut_({
+      status:'ok',
+      alreadyVerified:false,
+      verifiedAt: new Date().toISOString(),
+      notificationStatus:savedNoticeStatus,
+      notificationChannel:savedNoticeChannel,
+      notificationMessage:String(noticeResult.message || '')
+    });
   }
 
   if (action === 'getPaymentHistory') {
@@ -764,6 +1586,98 @@ function handleRequest_(p, method) {
       }
     }
     return jsonOut_({status:'ok', payments:history});
+  }
+
+  if (action === 'setOrderDeadline') {
+    if (!isOwnerOrAdmin_(p.passcode)) return errorOut_('Invalid passcode.');
+    var deadlineOrderId = String(p.orderId || '').trim();
+    var confirmedDeadline = String(p.deadline || '').trim();
+    if (!deadlineOrderId || deadlineOrderId.length > 80) return errorOut_('Invalid order ID.');
+    if (!isIsoDateString_(confirmedDeadline)) return errorOut_('Choose a valid deadline in YYYY-MM-DD format.');
+
+    var deadlineLock = LockService.getScriptLock();
+    var deadlineLocked = false;
+    var deadlineRecord = null;
+    try {
+      deadlineLock.waitLock(10000);
+      deadlineLocked = true;
+      var deadlineSheet = getOrdersSheet_();
+      var deadlineData = deadlineSheet.getDataRange().getValues();
+      var deadlineHeaders = (deadlineData[0] || []).map(function (h) { return String(h || '').trim(); });
+      var deadlineIdCol = deadlineHeaders.indexOf('OrderID');
+      var confirmedDeadlineCol = deadlineHeaders.indexOf('Confirmed Deadline');
+      var deadlineNameCol = deadlineHeaders.indexOf('Name');
+      var deadlineContactCol = deadlineHeaders.indexOf('Contact');
+      var deadlineStatusCol = deadlineHeaders.indexOf('Status');
+      if (deadlineIdCol < 0 || confirmedDeadlineCol < 0) {
+        return errorOut_('Confirmed deadline fields are unavailable. Refresh the Orders sheet headers.');
+      }
+
+      var deadlineRowNumber = -1;
+      for (var di = 1; di < deadlineData.length; di++) {
+        if (String(deadlineData[di][deadlineIdCol]) === deadlineOrderId) {
+          deadlineRowNumber = di + 1;
+          break;
+        }
+      }
+      if (deadlineRowNumber < 0) return errorOut_('Order not found.');
+
+      var deadlineRow = deadlineData[deadlineRowNumber - 1];
+      var previousConfirmedDeadline = String(deadlineRow[confirmedDeadlineCol] || '').trim();
+      if (previousConfirmedDeadline === confirmedDeadline) {
+        return jsonOut_({
+          status: 'ok',
+          alreadySet: true,
+          deadline: confirmedDeadline,
+          emailNotification: { queued: false, reason: 'unchanged' }
+        });
+      }
+
+      deadlineSheet.getRange(deadlineRowNumber, confirmedDeadlineCol + 1).setValue(confirmedDeadline);
+      SpreadsheetApp.flush();
+
+      var deadlineActivityRow = 0;
+      try {
+        var deadlineStatus = deadlineStatusCol >= 0 ? String(deadlineRow[deadlineStatusCol] || 'New') : 'New';
+        var deadlineActor = isAdmin_(p.passcode) ? 'Admin' : 'Owner';
+        var deadlineChange = previousConfirmedDeadline
+          ? 'Confirmed deadline changed from ' + previousConfirmedDeadline + ' to ' + confirmedDeadline
+          : 'Confirmed deadline set to ' + confirmedDeadline;
+        deadlineActivityRow = recordOrderActivity_(
+          deadlineOrderId, deadlineActor, deadlineStatus, deadlineStatus, deadlineChange
+        );
+      } catch (deadlineActivityErr) {
+        Logger.log('Deadline activity log warning for ' + deadlineOrderId + ': ' + deadlineActivityErr.message);
+      }
+
+      deadlineRecord = {
+        orderId: deadlineOrderId,
+        name: deadlineNameCol >= 0 ? String(deadlineRow[deadlineNameCol] || 'Customer') : 'Customer',
+        contact: deadlineContactCol >= 0 ? String(deadlineRow[deadlineContactCol] || '') : '',
+        deadline: confirmedDeadline,
+        previousDeadline: previousConfirmedDeadline,
+        eventKey: String(deadlineActivityRow || confirmedDeadline)
+      };
+    } catch (deadlineErr) {
+      Logger.log('Deadline update error for ' + deadlineOrderId + ': ' + deadlineErr.message);
+      return errorOut_('The confirmed deadline could not be saved. Refresh the order before retrying.');
+    } finally {
+      if (deadlineLocked) { try { deadlineLock.releaseLock(); } catch (ignoreDeadlineLock) {} }
+    }
+
+    if (!deadlineRecord) return errorOut_('The confirmed deadline could not be saved.');
+    var deadlineEmailNotification = { queued: false, reason: 'not_queued' };
+    try {
+      deadlineEmailNotification = queueDeadlineConfirmedEmail_(deadlineRecord);
+    } catch (deadlineEmailErr) {
+      Logger.log('Deadline email enqueue warning for ' + deadlineOrderId + ': ' + deadlineEmailErr.message);
+      deadlineEmailNotification = { queued: false, reason: 'queue_error' };
+    }
+    return jsonOut_({
+      status: 'ok',
+      deadline: deadlineRecord.deadline,
+      emailNotification: deadlineEmailNotification
+    });
   }
 
   if (action === 'updateOrder') {
@@ -785,13 +1699,14 @@ function handleRequest_(p, method) {
       if (hasStatus) sh.getRange(m + 1, 11).setValue(nextStatus);
       if (hasNote) sh.getRange(m + 1, 12).setValue(note);
       SpreadsheetApp.flush();
+      var statusActivityRow = 0;
       try {
         var actor = isAdmin_(p.passcode) ? 'Admin' : 'Owner';
         var changeLabel = [];
         if (hasStatus && finalStatus !== previousStatus) changeLabel.push('Status changed');
         if (hasNote && note !== String(d[m][11] || '')) changeLabel.push('Customer note changed');
         if (changeLabel.length) {
-          recordOrderActivity_(targetId, actor, previousStatus, finalStatus, changeLabel.join('; '));
+          statusActivityRow = recordOrderActivity_(targetId, actor, previousStatus, finalStatus, changeLabel.join('; '));
         }
       } catch (activityErr) {
         Logger.log('Order activity log warning for ' + targetId + ': ' + activityErr.message);
@@ -803,7 +1718,8 @@ function handleRequest_(p, method) {
       if (hasStatus && finalStatus !== previousStatus) {
         try {
           emailNotification = queueOrderStatusEmail_(
-            d[m][3], d[m][2], targetId, finalStatus, hasNote ? note : d[m][11]
+            d[m][3], d[m][2], targetId, finalStatus, hasNote ? note : d[m][11],
+            String(statusActivityRow || '')
           );
         } catch (emailErr) {
           Logger.log('Status email enqueue warning for ' + targetId + ': ' + emailErr.message);
@@ -830,8 +1746,8 @@ function handleRequest_(p, method) {
   if (action === 'uploadFile') return processUpload_(p);
 
   if (action === 'setSiteStatus') {
-    // The shop owner and admin may both pause or resume new order submissions.
-    if (!isOwnerOrAdmin_(p.passcode)) return errorOut_('Invalid passcode.');
+    // Only the administrator may change public order availability.
+    if (!isAdmin_(p.passcode)) return errorOut_('Invalid admin passcode.');
     if (p.open !== true && p.open !== false && p.open !== 'true' && p.open !== 'false') {
       return errorOut_('Invalid site status.');
     }

@@ -76,7 +76,16 @@
         <div id="badge-wrap"></div>
         <p class="status-explainer" id="status-explainer" aria-live="polite"></p>
         <dl class="detail-grid" id="detail-grid"></dl>
+        <section class="customer-design" id="customer-design" aria-label="Submitted design">
+          <h3>Your submitted design</h3>
+          <p class="customer-design-intro">The design file attached to this order appears below.</p>
+          <div class="customer-design-preview" id="customer-design-preview" aria-live="polite">Checking for an attached design…</div>
+        </section>
         <section class="customer-payment" id="customer-payment" aria-label="Payment summary">
+          <div class="payment-customer-verification hidden" id="payment-verification-banner" aria-live="polite">
+            <strong>PAYMENT VERIFIED</strong>
+            <p id="payment-verification-detail"></p>
+          </div>
           <div class="payment-state hidden" id="payment-state" aria-live="polite">
             <span class="payment-state-kicker">PAYMENT STATUS</span>
             <strong id="payment-state-title"></strong>
@@ -110,6 +119,7 @@
 </main>
 
 <script src="js/common.js"></script>
+<script src="js/visitor-tracker.js"></script>
 <script src="js/lookup.js"></script>
 </body>
 </html>

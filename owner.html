@@ -27,13 +27,13 @@
       <div class="card">
         <p class="owner-eyebrow">Private management</p>
         <h2>Owner Access</h2>
-        <p class="intro">Enter your passcode to view business performance and manage orders.</p>
-        <div class="field">
+        <p class="intro">Your approved email verification is being checked. This dashboard opens only with an active secure session.</p>
+        <div class="field hidden">
           <label for="passcode">Passcode</label>
-          <input type="password" id="passcode" autocomplete="current-password" placeholder="Enter owner passcode">
+          <input type="password" id="passcode" autocomplete="current-password" placeholder="Not used on the secure portal">
         </div>
-        <button class="btn btn-primary btn-block" id="login-btn">Enter Dashboard</button>
-        <div class="error-text" id="gate-error"></div>
+        <button class="btn btn-primary btn-block hidden" id="login-btn" type="button">Continue</button>
+        <div class="error-text" id="gate-error" role="status" aria-live="polite" aria-atomic="true">Checking your secure session…</div>
       </div>
     </div>
 
@@ -45,13 +45,13 @@
         </div>
         <nav class="owner-nav">
           <a class="active" href="#owner-overview"><span>01</span> Overview</a>
-          <a href="#orders-section"><span>02</span> Orders</a>
-          <a href="#inbox"><span>03</span> Messages</a>
-          <a href="#site-control"><span>04</span> Order availability</a>
+          <a href="#orders-section"><span>02</span> Manage orders</a>
+          <a href="#inbox"><span>03</span> Customer messages</a>
+          <a href="#website-visits"><span>04</span> Visitors</a>
         </nav>
         <div class="owner-sidebar-footer">
-          <a href="index.html">View customer website</a>
-          <small>Manolo Fortich, Bukidnon</small>
+          <a href="https://ahnwars.github.io/Jueh-Tailor-Shop/">View customer website</a>
+          <small>Kisolon, Sumilao, Bukidnon</small>
         </div>
       </aside>
 
@@ -128,6 +128,21 @@
                 <p class="owner-empty">Order information will appear here after login.</p>
               </div>
             </article>
+            <article class="owner-panel owner-visitor-panel" id="website-visits" aria-label="Website visits">
+              <div class="owner-panel-heading">
+                <div><p class="owner-eyebrow">Customer website</p><h3>Visitor activity</h3></div>
+                <button type="button" class="owner-text-link" id="refresh-visits">Refresh</button>
+              </div>
+              <div class="owner-visitor-metrics" aria-label="Website visit totals">
+                <div class="owner-visitor-metric"><span>Today</span><strong id="visits-today">—</strong></div>
+                <div class="owner-visitor-metric"><span>Last 7 days</span><strong id="visits-week">—</strong></div>
+                <div class="owner-visitor-metric"><span>All time</span><strong id="visits-total">—</strong></div>
+              </div>
+              <div id="recent-visits" class="owner-visitor-list" aria-live="polite">
+                <p class="owner-empty">Website activity will appear after the first recorded visit.</p>
+              </div>
+              <p class="owner-panel-note" id="visits-updated">Updates every minute. Repeat loads are deduplicated for up to six hours; visits are not tied to identified people.</p>
+            </article>
           </div>
         </section>
 
@@ -143,7 +158,7 @@
           </div>
         </section>
 
-        <section id="inbox" class="owner-inbox-section" aria-label="Customer messages"></section>
+        <section id="inbox" class="owner-inbox-section" aria-label="Customer messages" aria-live="polite" aria-relevant="additions text"></section>
 
         <section id="orders-section" class="owner-orders-section">
           <div class="owner-section-heading">
@@ -161,7 +176,7 @@
               <option value="Ongoing">Ongoing</option>
               <option value="Done">Done</option>
             </select>
-            <span class="order-count" id="order-count"></span>
+            <span class="order-count" id="order-count" role="status" aria-live="polite" aria-atomic="true"></span>
           </div>
           <div class="order-list" id="order-list"></div>
           <div class="pager" id="pager"></div>

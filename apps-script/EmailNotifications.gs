@@ -19,6 +19,11 @@ var EMAIL_QUEUE_HEADERS = [
 var EMAIL_QUEUE_MAX_ATTEMPTS = 4;
 var EMAIL_QUEUE_STALE_MS = 20 * 60 * 1000;
 var EMAIL_QUEUE_BATCH_SIZE = 3;
+// Transactional notices are throttled per recipient so closely spaced events
+// are queued rather than delivered as a burst.
+var EMAIL_RECIPIENT_COOLDOWN_MS_ = 2 * 60 * 1000;
+var EMAIL_RECIPIENT_DAILY_LIMIT_ = 8;
+var EMAIL_RECIPIENT_WINDOW_MS_ = 24 * 60 * 60 * 1000;
 
 function emailTrySetTextFormat_(sheet, rangeA1, label) {
   // Intentionally disabled: EmailQueue may use typed table columns.
@@ -195,13 +200,20 @@ function queueEmail_(to, subject, body, dedupeKey, htmlBody) {
       if (match) {
         var existingRow = match.getRow();
         var existingStatus = String(sheet.getRange(existingRow, 7).getValue() || '');
-        return { queued: true, alreadyQueued: true, status: existingStatus };
+        var isActiveQueueJob = ['Pending', 'Retry', 'Sending'].indexOf(existingStatus) !== -1;
+        return {
+          queued: isActiveQueueJob,
+          alreadyQueued: true,
+          status: existingStatus,
+          reason: existingStatus === 'Failed' ? 'previous_attempt_failed' :
+            existingStatus === 'Sent' ? 'already_sent' : ''
+        };
       }
     }
 
     sheet.appendRow([
       Utilities.getUuid(), storedKey, new Date(), safeText_(recipient, 150),
-      safeText_(String(subject || 'Jueh Tailoring update').replace(/[\\r\\n]+/g, ' '), 180),
+      safeText_(String(subject || 'Jueh Tailoring update').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim(), 180),
       safeText_(body || '', 10000), 'Pending', 0, new Date(), '', '', '',
       String(htmlBody || '').slice(0, 20000)
     ]);
@@ -225,16 +237,128 @@ function queueEmailBestEffort_(to, subject, body, dedupeKey, htmlBody) {
   }
 }
 
+function formatEmailDeadline_(value) {
+  var raw = String(value || '').trim();
+  var match = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return raw;
+  var year = Number(match[1]);
+  var month = Number(match[2]);
+  var day = Number(match[3]);
+  var date = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
+    return raw;
+  }
+  return Utilities.formatDate(date, 'Asia/Manila', 'MMMM d, yyyy');
+}
+
+function queuePaymentRecordedEmail_(payment) {
+  var contact = normalizeContact_(payment.contact);
+  if (!isEmailContact_(contact)) return { queued: false, reason: 'no_email' };
+
+  var orderId = String(payment.orderId || '').trim();
+  var name = String(payment.name || 'Customer');
+  var total = Number(payment.total) || 0;
+  var amount = Number(payment.amount) || 0;
+  var paid = Number(payment.paid) || 0;
+  var balance = Math.max(0, Number(payment.balance) || 0);
+  var paymentStatus = balance <= 0 ? 'Paid in full' : 'Partially paid';
+  var sentence = balance <= 0
+    ? 'We have recorded your latest payment. According to the shop records, your order is now paid in full.'
+    : 'We have recorded your latest payment. Your order is partially paid, and the remaining balance is shown below.';
+  var details = 'Latest payment recorded: ' + formatPaymentNoticeMoney_(amount) +
+    '\nAgreed total: ' + formatPaymentNoticeMoney_(total) +
+    '\nTotal paid to date: ' + formatPaymentNoticeMoney_(paid) +
+    '\nRemaining balance: ' + formatPaymentNoticeMoney_(balance) +
+    '\nPayment status: ' + paymentStatus +
+    '\nThis message confirms the amount recorded by the shop. It is not a separate payment verification.';
+  if (payment.confirmedDeadline) {
+    details += '\nConfirmed deadline: ' + formatEmailDeadline_(payment.confirmedDeadline);
+  }
+
+  var result = queueEmailBestEffort_(
+    contact,
+    (balance <= 0 ? 'Payment recorded in full' : 'Partial payment recorded') + ' (' + orderId + ')',
+    customerEmailText_(name, sentence, orderId, contact, paymentStatus, details),
+    'payment-recorded:' + orderId + ':' + Math.round(paid * 100),
+    customerEmailHtml_(name, sentence, orderId, contact, paymentStatus, details)
+  );
+  if (result.status === 'Failed') {
+    return { channel: 'Email', queued: false, status: 'Failed', reason: 'previous_attempt_failed',
+      message: 'The payment email previously failed. Review EmailQueue and contact the customer directly; automatic resend is blocked.' };
+  }
+  if (result.status === 'Sent') {
+    return { channel: 'Email', queued: false, alreadySent: true, status: 'Sent',
+      message: 'The payment update email was already sent.' };
+  }
+  return {
+    channel: 'Email',
+    queued: !!result.queued,
+    alreadyQueued: !!result.alreadyQueued,
+    status: result.status || (result.queued ? 'Queued' : 'Failed'),
+    reason: result.reason || '',
+    message: result.queued
+      ? (result.alreadyQueued ? 'This payment update is already pending in the email queue.' : 'Payment update email queued; delivery is pending.')
+      : 'Payment was recorded, but the customer email was not queued.'
+  };
+}
+
+function queueDeadlineConfirmedEmail_(deadline) {
+  var contact = normalizeContact_(deadline.contact);
+  if (!isEmailContact_(contact)) return { queued: false, reason: 'no_email' };
+
+  var orderId = String(deadline.orderId || '').trim();
+  var name = String(deadline.name || 'Customer');
+  var displayDeadline = formatEmailDeadline_(deadline.deadline);
+  var previous = String(deadline.previousDeadline || '').trim();
+  var sentence = previous
+    ? 'The shop has updated the confirmed deadline for your order.'
+    : 'The shop has confirmed the target deadline for your order.';
+  var details = 'Confirmed deadline: ' + displayDeadline +
+    (previous ? '\nPrevious confirmed deadline: ' + formatEmailDeadline_(previous) : '') +
+    '\nPlease contact Jueh Tailoring as soon as possible if this date creates a scheduling issue.';
+  var eventKey = String(deadline.eventKey || deadline.deadline || '').trim();
+
+  var result = queueEmailBestEffort_(
+    contact,
+    (previous ? 'Your order deadline has been updated' : 'Your order deadline is confirmed') + ' (' + orderId + ')',
+    customerEmailText_(name, sentence, orderId, contact, 'Deadline confirmed', details),
+    'deadline-confirmed:' + orderId + ':' + eventKey,
+    customerEmailHtml_(name, sentence, orderId, contact, 'Deadline confirmed', details)
+  );
+  if (result.status === 'Failed') {
+    return { channel: 'Email', queued: false, status: 'Failed', reason: 'previous_attempt_failed',
+      message: 'The deadline notice previously failed. Review EmailQueue and contact the customer directly; automatic resend is blocked.' };
+  }
+  if (result.status === 'Sent') {
+    return { channel: 'Email', queued: false, alreadySent: true, status: 'Sent',
+      message: 'The deadline notice was already sent.' };
+  }
+  return {
+    channel: 'Email',
+    queued: !!result.queued,
+    alreadyQueued: !!result.alreadyQueued,
+    status: result.status || (result.queued ? 'Queued' : 'Failed'),
+    reason: result.reason || '',
+    message: result.queued
+      ? (result.alreadyQueued ? 'This deadline notice is already pending in the email queue.' : 'Deadline confirmation email queued; delivery is pending.')
+      : 'The deadline was saved, but the customer email was not queued.'
+  };
+}
+
 function queueOrderCreatedEmails_(order) {
   var name = String(order.name || 'Customer');
   var orderId = String(order.orderId || '');
   var itemType = String(order.itemType || 'custom order');
   var quantity = String(order.quantity || '');
   var contact = normalizeContact_(order.contact);
+  var requestedDeadline = String(order.deadline || '').trim();
   var customer = { queued: false, reason: 'no_email' };
   var owner = { queued: false, reason: 'no_owner_email' };
   var sentence = 'We have received your order request for ' + itemType +
-    ' (quantity: ' + quantity + '). Our team will review the details and contact you to confirm the design, pricing and production schedule.';
+    ' (quantity: ' + quantity + '). Our team will review the details and contact you to confirm the design, pricing and production schedule.' +
+    (requestedDeadline
+      ? ' Your requested deadline is ' + formatEmailDeadline_(requestedDeadline) + '; this date is not confirmed until the shop approves it.'
+      : ' You did not provide a requested deadline.');
 
   if (isEmailContact_(contact)) {
     customer = queueEmailBestEffort_(
@@ -256,7 +380,8 @@ function queueOrderCreatedEmails_(order) {
         'Customer: ' + name + '\n' +
         'Contact: ' + contact + '\n' +
         'Item: ' + itemType + '\n' +
-        'Quantity: ' + quantity + '\n\n' +
+        'Quantity: ' + quantity + '\n' +
+        'Requested deadline: ' + (requestedDeadline ? formatEmailDeadline_(requestedDeadline) + ' (pending shop confirmation)' : 'Not provided') + '\n\n' +
         'Open the owner/admin board to review the order.',
       'owner-new-order:' + orderId
     );
@@ -265,7 +390,7 @@ function queueOrderCreatedEmails_(order) {
   return { customer: customer, owner: owner };
 }
 
-function queueOrderStatusEmail_(contact, name, orderId, status, ownerNote) {
+function queueOrderStatusEmail_(contact, name, orderId, status, ownerNote, eventKey) {
   if (!isEmailContact_(contact)) return { queued: false, reason: 'no_email' };
   var label = String(status || '').trim();
   var order = String(orderId || '').trim();
@@ -295,9 +420,103 @@ function queueOrderStatusEmail_(contact, name, orderId, status, ownerNote) {
     normalizedContact,
     headline + ' (' + order + ')',
     body,
-    'order-status:' + order + ':' + label + ':' + Utilities.getUuid(),
+    'order-status:' + order + ':' + (String(eventKey || '').trim() || (label + ':' + hashToken_(note).slice(0, 24))),
     htmlBody
   );
+}
+
+function formatPaymentNoticeMoney_(value) {
+  return 'PHP ' + (Number(value) || 0).toLocaleString('en-PH', {
+    minimumFractionDigits: 2, maximumFractionDigits: 2
+  });
+}
+
+/**
+ * Sends one payment-verification notice through the customer's saved contact.
+ * Email is queued with a stable per-order dedupe key; phone contacts receive
+ * one TextBee attempt. Never sends email and SMS for the same verification.
+ */
+function sendPaymentVerifiedNotification_(order) {
+  var contact = normalizeContact_(order.contact);
+  var orderId = String(order.orderId || '').trim();
+  var name = String(order.name || 'Customer');
+  var total = Number(order.total) || 0;
+  var paid = Number(order.paid) || 0;
+  var balance = Math.max(0, Number(order.balance) || 0);
+  var paymentStatus = balance <= 0 ? 'Paid in full' : 'Partially paid';
+  var sentence = balance <= 0
+    ? 'Jueh Tailoring has reviewed and verified your payment. Your order is paid in full.'
+    : 'Jueh Tailoring has reviewed and verified your recorded payment. Your order is partially paid; the remaining balance is shown below.';
+  var details = 'Agreed total: ' + formatPaymentNoticeMoney_(total) +
+    '\nAmount recorded as paid: ' + formatPaymentNoticeMoney_(paid) +
+    '\nRemaining balance: ' + formatPaymentNoticeMoney_(balance);
+
+  if (isEmailContact_(contact)) {
+    var body = customerEmailText_(name, sentence, orderId, contact, paymentStatus, details);
+    var htmlBody = customerEmailHtml_(name, sentence, orderId, contact, paymentStatus, details);
+    var emailResult = queueEmailBestEffort_(
+      contact,
+      'Payment confirmation for your Jueh Tailoring order (' + orderId + ')',
+      body,
+      'payment-verified:' + orderId,
+      htmlBody
+    );
+    if (String(emailResult.status || '') === 'Failed') {
+      return {
+        channel: 'Email',
+        status: 'Failed',
+        reason: 'previous_attempt_failed',
+        message: 'The payment confirmation email previously failed. Contact the customer directly; automatic resend is blocked to avoid duplicate emails.'
+      };
+    }
+    if (String(emailResult.status || '') === 'Sent') {
+      return {
+        channel: 'Email',
+        status: 'Sent',
+        message: 'The payment confirmation email was already sent.'
+      };
+    }
+    if (!emailResult.queued) {
+      return {
+        channel: 'Email',
+        status: 'Failed',
+        reason: String(emailResult.reason || 'email_queue_error'),
+        message: 'Payment was verified, but the email could not be queued.'
+      };
+    }
+    return {
+      channel: 'Email',
+      status: emailResult.alreadyQueued ? 'Already queued' : 'Queued',
+      message: emailResult.alreadyQueued
+        ? 'A payment confirmation email is already pending or being processed.'
+        : 'Payment confirmation email queued. It will be sent by the notification service.'
+    };
+  }
+
+  if (normalizeSmsPhone_(contact)) {
+    var trackUrl = buildCustomerTrackUrl_(orderId, contact);
+    var smsMessage = 'Jueh Tailoring: Your payment for order ' + orderId +
+      ' has been reviewed and verified. Status: ' + paymentStatus +
+      '. Paid: ' + formatPaymentNoticeMoney_(paid) +
+      '. Balance: ' + formatPaymentNoticeMoney_(balance) +
+      '. Track your order: ' + trackUrl;
+    var smsResult = sendTextBeeSms_(contact, smsMessage, orderId);
+    return {
+      channel: 'SMS',
+      status: smsResult.sent ? 'Accepted by SMS provider' : 'Failed',
+      reason: smsResult.reason || '',
+      message: smsResult.sent
+        ? 'Payment confirmation was accepted by the SMS provider.'
+        : 'Payment was verified, but the SMS could not be sent.'
+    };
+  }
+
+  return {
+    channel: 'None',
+    status: 'Not sent',
+    reason: 'No valid customer email or mobile number is saved.',
+    message: 'Payment was verified, but no valid customer contact was available.'
+  };
 }
 
 /**
@@ -326,7 +545,8 @@ function processEmailQueue() {
         to: job.to,
         subject: job.subject,
         body: job.body,
-        name: 'Jueh Tailoring'
+        name: 'Jueh Tailoring',
+        replyTo: JT_SHOP_EMAIL_
       };
       if (job.htmlBody) emailOptions.htmlBody = job.htmlBody;
       MailApp.sendEmail(emailOptions);
@@ -354,6 +574,27 @@ function claimNextEmail_() {
 
     var rows = sheet.getRange(2, 1, last - 1, EMAIL_QUEUE_HEADERS.length).getValues();
     var now = new Date();
+    var recentSentByRecipient = {};
+    var windowStart = now.getTime() - EMAIL_RECIPIENT_WINDOW_MS_;
+
+    // Build a delivery history from the queue itself. This survives cache
+    // eviction and lets the worker defer bursts without discarding notices.
+    for (var historyIndex = 0; historyIndex < rows.length; historyIndex++) {
+      var historyRow = rows[historyIndex];
+      if (String(historyRow[6] || '') !== 'Sent') continue;
+      var historyRecipient = String(historyRow[3] || '').trim().toLowerCase();
+      var sentAt = historyRow[11] instanceof Date ? historyRow[11] :
+        (historyRow[11] ? new Date(historyRow[11]) : null);
+      if (!historyRecipient || !sentAt || isNaN(sentAt.getTime()) || sentAt.getTime() < windowStart) continue;
+      if (!recentSentByRecipient[historyRecipient]) {
+        recentSentByRecipient[historyRecipient] = { times: [], last: 0 };
+      }
+      recentSentByRecipient[historyRecipient].times.push(sentAt.getTime());
+      recentSentByRecipient[historyRecipient].last = Math.max(
+        recentSentByRecipient[historyRecipient].last, sentAt.getTime()
+      );
+    }
+
     for (var i = 0; i < rows.length; i++) {
       var row = rows[i];
       var status = String(row[6] || '');
@@ -363,6 +604,23 @@ function claimNextEmail_() {
       var ready = (status === 'Pending' || status === 'Retry') && (!nextAt || isNaN(nextAt.getTime()) || nextAt <= now);
       var stale = status === 'Sending' && lastAttempt && !isNaN(lastAttempt.getTime()) && (now.getTime() - lastAttempt.getTime() >= EMAIL_QUEUE_STALE_MS);
       if (!ready && !stale) continue;
+
+      var recipientKey = String(row[3] || '').trim().toLowerCase();
+      var recipientHistory = recentSentByRecipient[recipientKey];
+      if (recipientHistory && recipientHistory.times.length) {
+        var deferUntil = 0;
+        if (recipientHistory.last && now.getTime() - recipientHistory.last < EMAIL_RECIPIENT_COOLDOWN_MS_) {
+          deferUntil = recipientHistory.last + EMAIL_RECIPIENT_COOLDOWN_MS_;
+        }
+        if (recipientHistory.times.length >= EMAIL_RECIPIENT_DAILY_LIMIT_) {
+          var oldestSent = Math.min.apply(null, recipientHistory.times);
+          deferUntil = Math.max(deferUntil, oldestSent + EMAIL_RECIPIENT_WINDOW_MS_);
+        }
+        if (deferUntil > now.getTime()) {
+          sheet.getRange(i + 2, 9).setValue(new Date(deferUntil));
+          continue;
+        }
+      }
 
       if (attempts >= EMAIL_QUEUE_MAX_ATTEMPTS) {
         sheet.getRange(i + 2, 7).setValue('Failed');

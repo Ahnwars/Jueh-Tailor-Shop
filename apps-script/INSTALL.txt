@@ -2,59 +2,104 @@ JUEH TAILORING — APPS SCRIPT BACKEND UPDATE
 
 FILES
 - Code.gs: core order backend, order validation, Drive uploads, status updates,
-  phone normalization, and the iframe response bridge used by the frontend.
+  payment reconciliation and verification, phone normalization, backup helpers,
+  and the iframe response bridge used by the frontend.
 - Messaging.gs: customer/owner conversations, website chat, inbox, roster,
-  message recovery, and safe message writes.
-- EmailNotifications.gs: durable email queue, retry worker, trigger installer,
-  and a queued test-email helper.
+  recovery requests, and message writes.
+- EmailNotifications.gs: durable email queue, retry worker, TextBee SMS helpers,
+  trigger installer, customer email templates, and a queued test-email helper.
 
-EMAIL NOTIFICATIONS
-The queue sends email only; SMS remains disabled in this update.
-- Customer: order-received confirmation and order-status updates.
-- Shop owner: new-order and new-customer-message alerts.
-- Customer: an email alert when the owner replies to an order or website chat.
-- Notifications are queued after the underlying Sheets write. MailApp is called
-  only by the separate time-driven worker, not during customer order/chat posts.
+NOTIFICATIONS
+- Email customers: order received, order-status changes, owner replies,
+  partial-payment updates, paid-in-full receipts, confirmed-deadline changes,
+  and payment-verification confirmation when the saved contact is an email address.
+- The customer-entered Needed By date is a request, not a promise. The owner
+  confirms or updates a separate Confirmed Deadline from the owner dashboard.
+  Existing Orders sheets receive the new Confirmed Deadline header automatically
+  when the updated Code.gs first accesses the sheet.
+- Email owner: new order and new customer-message alerts.
+- Philippine mobile contacts: TextBee SMS for order receipt, order-status
+  changes and payment verification, when TEXTBEE_API_KEY is configured.
+- Customer reply notifications for messaging are email-based; a phone-only
+  contact does not receive a chat-reply SMS.
+- Email messages use juehtailoring@gmail.com as the Reply-To address.
+- Email is queued after the underlying Sheets write. MailApp is called only by
+  the separate time-driven worker, not during customer order/chat posts.
 - The worker handles up to three emails per run and retries failures with
-  backoff, up to four attempts. Review failed jobs in the EmailQueue sheet.
-- EmailQueue is created and hidden automatically for convenience. Hidden is not
-  access control: restrict spreadsheet editor access to trusted shop staff. Do not
-  rename its headers, delete its rows, or expose the spreadsheet to customers.
+  backoff, up to four attempts. Review Pending, Retry, Sent and Failed jobs in
+  the EmailQueue sheet. Sent means MailApp accepted the send request; it does
+  not prove inbox placement or that the customer read the message.
+- Emails are event-based, not promotional. Dedupe keys prevent repeated notices
+  for the same payment balance, deadline event or order event. The worker waits
+  at least two minutes between messages to the same recipient and caps delivery
+  at eight messages per recipient in a rolling 24-hour window. Extra jobs remain
+  queued and are sent when the recipient is eligible again.
+- EmailQueue is created and hidden automatically for convenience. Hidden is
+  not access control: restrict spreadsheet editor access to trusted shop staff.
+  The script appends HtmlBody in column M when needed; existing queue rows are
+  preserved. Do not rename headers, delete rows, or expose the sheet to customers.
+- TextBee HTTP success means the provider accepted the request, not confirmed
+  handset delivery. Keep the API key in Script Properties, never in frontend code.
+- Public order forms include a hidden honeypot field. The backend rejects
+  submissions that fill it and applies a one-minute cooldown per normalized
+  contact. These are basic controls, not a substitute for IP-based protection
+  or a managed anti-bot service if targeted abuse becomes a problem.
 
 INSTALL
 1. Open the existing Apps Script project connected to the Jueh Tailoring sheet.
-2. Back up the current Code.gs and Messaging.gs.
-3. Replace the contents of Code.gs with the included Code.gs.
-4. Replace the contents of Messaging.gs with the included Messaging.gs.
-5. Create a new script file named EmailNotifications and paste EmailNotifications.gs.
-   Keep all three files separate.
-6. In Project Settings > Script Properties, add OWNER_NOTIFY_EMAIL with the
-   shop owner's email address. If it is omitted, the script owner's effective
-   email is used when Google makes it available.
+2. Make a backup copy of the current script files and spreadsheet.
+3. Replace Code.gs with the repository's current Code.gs.
+4. Replace Messaging.gs with the repository's current Messaging.gs.
+5. Create or replace the separate EmailNotifications file with EmailNotifications.gs.
+   Keep all three script files separate.
+6. Preserve existing Script Properties, especially OWNER_PASSCODE,
+   ADMIN_PASSCODE, TEXTBEE_API_KEY and TEXTBEE_DEVICE_ID. Add OWNER_NOTIFY_EMAIL
+   with the shop owner's email address. If omitted, the script owner's effective
+   email may be used when Google makes it available.
 7. Save, choose installEmailNotificationTrigger from the function selector,
-   and click Run. Complete Google's authorization prompt. This creates the
-   EmailQueue sheet and a one-minute time-driven trigger.
+   and click Run. Complete Google's authorization prompt. This creates or checks
+   the EmailQueue sheet and installs one one-minute time-driven trigger.
 8. Choose queueTestEmailNotification and click Run. Check the configured owner
    inbox (including Spam) and the EmailQueue tab for a Sent row.
-9. Deploy > Manage deployments > Edit the existing Web app > New version > Deploy.
-   Keep the same deployment URL if possible; branch b already points to it.
-10. Test one controlled order using a test email and a small JPG/PNG/WEBP/PDF.
-    Confirm the order row, Drive file, tracking lookup, customer email, owner
-    email, customer chat, and owner reply before reopening normal submissions.
+9. If TextBee is enabled, confirm the API key/device settings and run a
+   controlled SMS test before relying on customer SMS notices.
+10. Deploy > Manage deployments > Edit the Web App > New version > Deploy.
+    Keep the deployment URL configured in js/common.js. Do not create an
+    unrelated deployment unless you intentionally update the frontend endpoint.
+11. Run a controlled test order. Confirm the Orders row, design file, tracking
+    lookup, customer/owner email, customer messages, owner reply and status
+    notifications.
+12. Record a small test payment, ensure PaymentHistory totals match Amount Paid,
+    verify the payment from the owner dashboard, and confirm the customer lookup
+    shows PAYMENT VERIFIED and the correct remaining balance.
 
 PRESERVATION
-- Keep existing Script Properties unchanged, especially OWNER_PASSCODE,
-  ADMIN_PASSCODE, and any TextBee settings. Add OWNER_NOTIFY_EMAIL separately.
-- Keep existing Orders, Settings, Messages, Chats, and Roster records.
-- Do not run repairMessagingDatabaseSheets(); this package does not require
-  database migration or sheet reorganization.
-- No SMS is sent by these email notification paths.
+- Keep existing Script Properties and all existing Orders, Settings, Messages,
+  Chats, Roster, PaymentHistory and EmailQueue records.
+- Do not run repairMessagingDatabaseSheets(); this update does not require a
+  messaging database migration.
+- The owner should verify the actual receipt or cash record before using
+  Mark payment as verified. The backend refuses verification if PaymentHistory
+  does not reconcile with the Amount Paid summary.
+- Verification is separate from being paid in full. A verified partial payment
+  still has an outstanding balance.
+- Customer notices are deduplicated by order. Do not manually duplicate queue
+  rows to resend a message.
+
+BACKUP SETUP
+1. In the bound spreadsheet Apps Script project, run installDailyBackupTrigger.
+2. Authorize Drive access.
+3. Run createDailySpreadsheetBackup once manually.
+4. Confirm the dated copy appears in the restricted Jueh Tailoring Spreadsheet
+   Backups folder.
+5. Test restoration using a separate copy. Never test restore by overwriting the
+   live order spreadsheet.
 
 LIMITATIONS
-- This package is uploaded as source; it does not change the live Apps Script
-  editor or deploy a new Web App version automatically.
-- A queued email is not proof of delivery or inbox placement. MailApp errors
-  and retries are recorded in EmailQueue, but Gmail may still filter messages.
-- A rare script interruption after MailApp accepts an email but before the
-  queue row is marked Sent can cause a retry and a duplicate email.
-- Check the Apps Script execution log and EmailQueue after the controlled test.
+- Repository source changes do not update the live Apps Script editor or deploy
+  a Web App version automatically.
+- Email queue Sent status and TextBee accepted status do not prove customer
+  receipt or reading.
+- A rare interruption after MailApp accepts a message but before the queue row
+  is marked Sent can cause a duplicate retry.
+- Check Apps Script execution logs, EmailQueue and controlled customer tests.

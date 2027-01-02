@@ -11,6 +11,7 @@
 
 document.addEventListener('DOMContentLoaded', function () {
   const gate = document.getElementById('gate');
+  const workerPortal = isManagementPortal();
   const dashboard = document.getElementById('dashboard');
   const gateError = document.getElementById('gate-error');
   const logoutBtn = document.getElementById('logout-btn');
@@ -91,6 +92,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         isAdmin = false;
         apiPasscode = passcode;
+        document.getElementById('owner-passcode').value = '';
         enterDashboard(res.orders || []);
       })
       .catch(function () {
@@ -109,10 +111,9 @@ document.addEventListener('DOMContentLoaded', function () {
     button.disabled = true;
     button.textContent = 'Checking…';
 
-    // The backend accepts either OWNER_PASSCODE or ADMIN_PASSCODE for
-    // getOrders, so the real admin passcode the user typed works here too.
-    // It's then reused for setSiteStatus, which requires the real admin one.
-    callApi('getOrders', { passcode: passcode })
+    // This endpoint requires ADMIN_PASSCODE. An owner passcode cannot
+    // open the admin dashboard or change public order availability.
+    callApi('getAdminOrders', { passcode: passcode })
       .then(function (res) {
         button.disabled = false;
         button.textContent = 'Enter as Admin';
@@ -124,6 +125,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         isAdmin = true;
         apiPasscode = passcode;
+        document.getElementById('admin-passcode').value = '';
         enterDashboard(res.orders || []);
       })
       .catch(function () {
@@ -147,6 +149,17 @@ document.addEventListener('DOMContentLoaded', function () {
   }
 
   function logout(message) {
+    if (workerPortal) {
+      fetch('/api/logout', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}'
+      }).catch(function () {}).finally(function () {
+        window.location.replace('/');
+      });
+      return;
+    }
     clearInactivityTimer();
     sessionStorage.removeItem('adminGatePasscode');
     sessionStorage.removeItem('adminGateRole');
@@ -262,7 +275,71 @@ document.addEventListener('DOMContentLoaded', function () {
     });
   }
 
-  // Require a fresh passcode after every page load. Do not persist the secret in browser storage.
-  sessionStorage.removeItem('adminGatePasscode');
-  sessionStorage.removeItem('adminGateRole');
+  if (workerPortal) {
+    let retryButton = null;
+
+    function showWorkerAdminError(message) {
+      gateError.textContent = message || 'The administrator dashboard could not be loaded.';
+      if (!retryButton) {
+        retryButton = document.createElement('button');
+        retryButton.type = 'button';
+        retryButton.className = 'btn btn-primary btn-block';
+        retryButton.style.marginTop = '14px';
+        retryButton.textContent = 'Try again';
+        retryButton.addEventListener('click', runWorkerAdminCheck);
+        gateError.parentNode.appendChild(retryButton);
+      }
+      retryButton.classList.remove('hidden');
+    }
+
+    function runWorkerAdminCheck() {
+      if (retryButton) retryButton.classList.add('hidden');
+      gateError.textContent = 'Checking your secure session…';
+
+      fetch('/api/session', {
+        method: 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store'
+      }).then(function (response) {
+        if (!response.ok) throw new Error('Session service returned HTTP ' + response.status + '.');
+        return response.json();
+      }).then(function (session) {
+        if (!session || session.authenticated !== true) {
+          window.location.replace('/');
+          return null;
+        }
+        if (session.role !== 'admin') {
+          window.location.replace('/owner.html');
+          return null;
+        }
+
+        gateError.textContent = 'Secure session confirmed. Loading administrator data…';
+        return callApi('getAdminOrders', {});
+      }).then(function (res) {
+        if (!res) return;
+        if (res.status !== 'ok') {
+          showWorkerAdminError(
+            'Your administrator session is valid, but the dashboard data could not be loaded. ' +
+            String(res.message || 'The management service returned an error.').slice(0, 220)
+          );
+          return;
+        }
+
+        isAdmin = true;
+        apiPasscode = 'worker-session';
+        enterDashboard(res.orders || []);
+      }).catch(function (error) {
+        showWorkerAdminError(
+          'The secure session check or dashboard request failed. ' +
+          String(error && error.message ? error.message : 'Please try again.')
+        );
+      });
+    }
+
+    runWorkerAdminCheck();
+  } else {
+    // Legacy passcode flow is retained only for non-Worker development pages.
+    sessionStorage.removeItem('adminGatePasscode');
+    sessionStorage.removeItem('adminGateRole');
+  }
 });

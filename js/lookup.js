@@ -15,6 +15,9 @@ document.addEventListener('DOMContentLoaded', function () {
   var result       = document.getElementById('result');
   var badgeWrap    = document.getElementById('badge-wrap');
   var detailGrid   = document.getElementById('detail-grid');
+  var customerDesign = document.getElementById('customer-design');
+  var customerDesignPreview = document.getElementById('customer-design-preview');
+  var customerDesignObjectUrl = '';
   var noteBox      = document.getElementById('note-box');
   var noteText     = document.getElementById('note-text');
   var copyBtn      = document.getElementById('copy-btn');
@@ -82,6 +85,12 @@ document.addEventListener('DOMContentLoaded', function () {
         badgeWrap.innerHTML = '<span class="badge ' + badgeClass + '">' + escapeHtml(status) + '</span>';
         var statusExplainer = document.getElementById('status-explainer');
         if (statusExplainer) statusExplainer.textContent = statusDescription(status);
+        detailGrid.innerHTML =
+          detailRow('Item', res.order['Item Type']) +
+          detailRow('Quantity', String(res.order['Quantity'] || '—')) +
+          detailRow('Ordered on', formatDate(res.order['Timestamp'])) +
+          detailRow('Requested by', formatDay(res.order['Needed By'])) +
+          detailRow('Confirmed deadline', res.order['Confirmed Deadline'] ? formatDay(res.order['Confirmed Deadline']) : 'Not yet confirmed');
         if (res.order['Owner Note']) {
           noteBox.classList.remove('hidden');
           noteText.textContent = res.order['Owner Note'];
@@ -139,11 +148,98 @@ document.addEventListener('DOMContentLoaded', function () {
            '<dd>' + escapeHtml(value || '—') + '</dd></div>';
   }
 
+  function resetCustomerDesignPreview() {
+    if (customerDesignObjectUrl) {
+      URL.revokeObjectURL(customerDesignObjectUrl);
+      customerDesignObjectUrl = '';
+    }
+    if (customerDesignPreview) customerDesignPreview.textContent = '';
+    if (customerDesign) customerDesign.classList.add('hidden');
+  }
+
+  function customerDesignBlobUrl(base64, mimeType) {
+    var binary = atob(base64);
+    var bytes = new Uint8Array(binary.length);
+    for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return URL.createObjectURL(new Blob([bytes], { type: mimeType }));
+  }
+
+  function loadCustomerDesign(orderId, contact) {
+    if (!customerDesign || !customerDesignPreview) return;
+    customerDesign.classList.remove('hidden');
+    customerDesignPreview.textContent = 'Loading your submitted design…';
+
+    callApi('getCustomerDesign', { orderId: orderId, contact: contact }, 60000)
+      .then(function (res) {
+        if (lastOrderId !== orderId) return;
+
+        if (!res || res.status !== 'ok') {
+          customerDesignPreview.textContent =
+            (res && res.message) || 'The design preview could not be loaded. Refresh the page and try again.';
+          return;
+        }
+        if (res.hasFile === false) {
+          customerDesignPreview.textContent = 'No design file was attached to this order.';
+          return;
+        }
+
+        var allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+        if (!res.data || allowedTypes.indexOf(res.mimeType) === -1) {
+          customerDesignPreview.textContent = 'The attached file is not available for preview.';
+          return;
+        }
+
+        customerDesignObjectUrl = customerDesignBlobUrl(res.data, res.mimeType);
+        customerDesignPreview.textContent = '';
+
+        if (res.mimeType.indexOf('image/') === 0) {
+          var image = new Image();
+          image.className = 'customer-design-image';
+          image.alt = 'Design attached to your order';
+          image.src = customerDesignObjectUrl;
+          customerDesignPreview.appendChild(image);
+        } else {
+          var pdf = document.createElement('iframe');
+          pdf.className = 'customer-design-pdf';
+          pdf.title = 'PDF design attached to your order';
+          pdf.src = customerDesignObjectUrl;
+          customerDesignPreview.appendChild(pdf);
+        }
+
+        var actions = document.createElement('div');
+        actions.className = 'customer-design-actions';
+        var fileLink = document.createElement('a');
+        fileLink.className = 'btn btn-line';
+        fileLink.href = customerDesignObjectUrl;
+        fileLink.textContent = res.mimeType === 'application/pdf' ? 'Open PDF' : 'Download design';
+        if (res.mimeType === 'application/pdf') {
+          fileLink.target = '_blank';
+          fileLink.rel = 'noopener';
+        } else {
+          fileLink.download = res.name || 'customer-design';
+        }
+        actions.appendChild(fileLink);
+
+        var fileName = document.createElement('span');
+        fileName.className = 'customer-design-filename';
+        fileName.textContent = res.name || 'Attached design';
+        actions.appendChild(fileName);
+        customerDesignPreview.appendChild(actions);
+      })
+      .catch(function () {
+        if (lastOrderId === orderId) {
+          customerDesignPreview.textContent = 'Could not reach the design service. Refresh the page and try again.';
+        }
+      });
+  }
+
   function updateCustomerPayment(order) {
     var stateBox = document.getElementById('payment-state');
     var stateTitle = document.getElementById('payment-state-title');
     var stateDetail = document.getElementById('payment-state-detail');
     var summary = document.getElementById('payment-summary-text');
+    var verifiedBanner = document.getElementById('payment-verification-banner');
+    var verifiedDetail = document.getElementById('payment-verification-detail');
     var totalCents = Math.max(0, Math.round((Number(order['Agreed Total']) || 0) * 100));
     var paidCents = Math.max(0, Math.round((Number(order['Amount Paid']) || 0) * 100));
     var balanceCents = Math.max(0, totalCents - paidCents);
@@ -151,6 +247,24 @@ document.addEventListener('DOMContentLoaded', function () {
     var paid = paidCents / 100;
     var balance = balanceCents / 100;
     var status = String(order['Payment Status'] || 'Unpaid');
+    var isPaymentVerified = order['Payment Verified'] === true ||
+      String(order['Payment Verified'] || '').toLowerCase() === 'true';
+
+    if (verifiedBanner) {
+      if (isPaymentVerified) {
+        verifiedBanner.classList.remove('hidden');
+        if (verifiedDetail) {
+          var verifiedAt = order['Payment Verified At']
+            ? ' on ' + formatDate(order['Payment Verified At'])
+            : '';
+          verifiedDetail.textContent = 'Jueh Tailoring has reviewed and verified the recorded payment' +
+            verifiedAt + '. This confirmation is separate from whether the order is paid in full.';
+        }
+      } else {
+        verifiedBanner.classList.add('hidden');
+        if (verifiedDetail) verifiedDetail.textContent = '';
+      }
+    }
 
     if (stateBox && stateTitle && stateDetail) {
       stateBox.classList.remove('hidden', 'is-paid', 'is-partial', 'is-pending');
@@ -190,6 +304,7 @@ document.addEventListener('DOMContentLoaded', function () {
     var orderId = orderIdInput.value.trim();
     var contact = contactInput.value.trim();
 
+    resetCustomerDesignPreview();
     errorEl.textContent = '';
     result.classList.remove('show');
 
@@ -228,7 +343,8 @@ document.addEventListener('DOMContentLoaded', function () {
           detailRow('Item',       order['Item Type']) +
           detailRow('Quantity',   String(order['Quantity'] || '—')) +
           detailRow('Ordered on', formatDate(order['Timestamp'])) +
-          detailRow('Needed by',  formatDay(order['Needed By']));
+          detailRow('Requested by', formatDay(order['Needed By'])) +
+          detailRow('Confirmed deadline', order['Confirmed Deadline'] ? formatDay(order['Confirmed Deadline']) : 'Not yet confirmed');
         updateCustomerPayment(order);
 
         if (order['Owner Note']) {
@@ -241,6 +357,7 @@ document.addEventListener('DOMContentLoaded', function () {
         copyBtn.textContent = 'Copy Order ID';
         copyBtn.classList.remove('copied');
         result.classList.add('show');
+        loadCustomerDesign(orderId, contactToSend);
         startChat();
       })
       .catch(function () {
@@ -368,4 +485,6 @@ document.addEventListener('DOMContentLoaded', function () {
   if (prefilledId) orderIdInput.value = prefilledId;
   if (prefilledContact) contactInput.value = prefilledContact;
   if (prefilledId && prefilledContact) setTimeout(runLookup, 300);
+
+  window.addEventListener('pagehide', resetCustomerDesignPreview);
 });

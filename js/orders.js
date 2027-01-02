@@ -51,6 +51,10 @@ function OrderBoard(options) {
     else if (btn.dataset.act === 'toggle-roster') self.toggleRoster(card);
     else if (btn.dataset.act === 'roster-csv') self.downloadRosterCsv(card);
     else if (btn.dataset.act === 'record-payment') self.recordPayment(card);
+    else if (btn.dataset.act === 'verify-payment') self.loadPaymentHistory(card);
+    else if (btn.dataset.act === 'reconcile-payment') self.reconcilePaymentSummary(card);
+    else if (btn.dataset.act === 'mark-payment-verified') self.markPaymentVerified(card);
+    else if (btn.dataset.act === 'save-deadline') self.saveDeadline(card);
   });
   this.listEl.addEventListener('keydown', function (event) {
     if (event.key === 'Enter' && !event.shiftKey && event.target.classList.contains('chat-input')) {
@@ -103,7 +107,15 @@ OrderBoard.prototype.applyFilters = function () {
   this.render();
 };
 
+OrderBoard.prototype.releaseThumbUrls = function () {
+  this.listEl.querySelectorAll('.design-preview img[data-object-url]').forEach(function (image) {
+    const objectUrl = image.dataset.objectUrl;
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+  });
+};
+
 OrderBoard.prototype.render = function () {
+  this.releaseThumbUrls();
   const total = this.filteredOrders.length;
   const pageCount = Math.max(1, Math.ceil(total / ORDERS_PER_PAGE));
   this.currentPage = Math.min(this.currentPage, pageCount);
@@ -138,15 +150,35 @@ OrderBoard.prototype.renderCard = function (order, index) {
   // The sheet column header is 'OrderID' (no space) — keep both spellings
   // in case an older sheet still uses 'Order ID'.
   const orderId = orderKey(order) || '—';
+  const paymentVerified = String(order['Payment Verified'] || '').toLowerCase() === 'true';
+  const paymentNoticeStatus = String(order['Payment Notice Status'] || '').trim();
+  const paymentNoticeChannel = String(order['Payment Notice Channel'] || '').trim();
+  const paymentVerifiedAt = order['Payment Verified At'] ? formatDate(order['Payment Verified At']) : '';
+  const canVerifyPayment = (Number(order['Agreed Total']) || 0) > 0 && (Number(order['Amount Paid']) || 0) > 0;
 
   // Design file: the preview is fetched through the backend after the cards
   // render, so the owner never needs to be signed in to Google Drive.
-  const fileHtml = order['Design File']
+  const hasDesignFile = String(order['Design File'] || '').trim() !== '';
+  const fileHtml = hasDesignFile
     ? '<div class="order-file">' +
-        '<button type="button" class="design-preview" data-act="view-design" data-order-id="' + escapeHtml(orderId) + '" aria-label="View design">Loading…</button>' +
-        '<button type="button" class="file-link" data-act="view-design"> View full design</button>' +
+        '<div class="order-preview-group">' +
+          '<span class="order-file-label">Customer design</span>' +
+          '<button type="button" class="design-preview" data-act="view-design" data-order-id="' + escapeHtml(orderId) + '" aria-label="View customer design">Loading preview…</button>' +
+        '</div>' +
+        '<button type="button" class="file-link" data-act="view-design">View full design</button>' +
       '</div>'
-    : '';
+    : '<div class="order-file order-file-missing"><span class="design-file-empty">No design file was attached to this order.</span></div>';
+  const confirmedDeadline = String(order['Confirmed Deadline'] || '').trim();
+  const deadlineHtml =
+    '<section class="deadline-editor" aria-label="Confirmed order deadline">' +
+      '<label for="confirmed-deadline-' + index + '">Confirmed deadline' +
+        '<input id="confirmed-deadline-' + index + '" class="confirmed-deadline" type="date" value="' + escapeHtml(confirmedDeadline) + '">' +
+      '</label>' +
+      '<button type="button" class="btn-save deadline-save" data-act="save-deadline">Confirm / update deadline</button>' +
+      '<p class="deadline-feedback" aria-live="polite">' +
+        (confirmedDeadline ? 'Confirmed: ' + escapeHtml(formatDay(confirmedDeadline)) : 'No deadline has been confirmed yet.') +
+      '</p>' +
+    '</section>';
 
   const unread = this.unreadFor(orderId);
   const rosterCount = this.rosterCounts[orderId] || 0;
@@ -199,8 +231,9 @@ OrderBoard.prototype.renderCard = function (order, index) {
         '<div><span class="label">Contact</span>'    + escapeHtml(order['Contact']   || '—') + '</div>' +
         '<div><span class="label">Item</span>'       + escapeHtml(order['Item Type'] || '—') + '</div>' +
         '<div><span class="label">Qty</span>'        + escapeHtml(order['Quantity']  || '—') + '</div>' +
-        '<div><span class="label">Needed by</span>'  + escapeHtml(formatDay(order['Needed By'])) + '</div>' +
+        '<div><span class="label">Requested by</span>'  + escapeHtml(formatDay(order['Needed By'])) + '</div>' +
       '</div>' +
+      deadlineHtml +
       extraHtml +
       fileHtml +
       rosterHtml +
@@ -213,6 +246,21 @@ OrderBoard.prototype.renderCard = function (order, index) {
           '<span class="payment-balance-summary">Balance after save: ' + escapeHtml(formatMoney(Math.max(0, (Number(order['Agreed Total']) || 0) - (Number(order['Amount Paid']) || 0)))) + '</span>' +
           '<strong class="payment-status-summary">' + escapeHtml(order['Payment Status'] || 'Unpaid') + '</strong>' +
         '</div>' +
+        '<div class="payment-verification-control">' +
+          '<div class="payment-verification-state ' + (paymentVerified ? 'is-verified' : 'is-unverified') + '">' +
+            (paymentVerified ? 'PAYMENT VERIFIED' : 'PAYMENT NOT VERIFIED') +
+          '</div>' +
+          (paymentVerified
+            ? '<p class="payment-verification-feedback">Verified ' + escapeHtml(paymentVerifiedAt) +
+              (paymentNoticeStatus ? '. Customer notice: ' + escapeHtml(paymentNoticeStatus) : '') +
+              (paymentNoticeChannel ? ' (' + escapeHtml(paymentNoticeChannel) + ')' : '') + '.</p>'
+            : '<p class="payment-verification-help">Confirm only after checking the payment receipt or cash record. One confirmation notice will be sent to the customer’s saved contact.</p>' +
+              '<button type="button" class="btn-verify-payment" data-act="mark-payment-verified"' +
+              (canVerifyPayment ? '' : ' disabled') + '>Mark payment as verified</button>' +
+              '<p class="payment-verification-feedback" aria-live="polite">' +
+              (canVerifyPayment ? '' : 'Record a payment and reconcile any transaction mismatch before verification.') +
+              '</p>') +
+        '</div>' +
         '<div class="payment-fields">' +
           '<label>Agreed total (PHP)<input class="payment-total" type="number" min="0.01" max="10000000" step="0.01" value="' + (Number(order['Agreed Total']) || '') + '" placeholder="e.g. 2500"></label>' +
           '<label>Payment received (PHP)<input class="payment-amount" type="number" min="0.01" max="10000000" step="0.01" placeholder="Amount received"></label>' +
@@ -220,7 +268,8 @@ OrderBoard.prototype.renderCard = function (order, index) {
           '<label>Reference / receipt note<input class="payment-reference" type="text" maxlength="120" placeholder="GCash reference (optional)"></label>' +
         '</div>' +
         '<button type="button" class="btn-save payment-save" data-act="record-payment">Save quote / record payment</button>' +
-        '<div class="payment-history">Payment history loads after recording a payment.</div>' +
+        '<button type="button" class="btn-verify-payment" data-act="verify-payment">Verify payment records</button>' +
+        '<div class="payment-history" aria-live="polite">Select “Verify payment records” to compare recorded transactions with the order summary.</div>' +
         '<div class="payment-feedback" aria-live="polite"></div>' +
       '</section>' +
       '<div class="order-edit">' +
@@ -252,6 +301,66 @@ OrderBoard.prototype.attachSaveHandlers = function () {
     button.addEventListener('click', function () {
       self.saveOrder(button);
     });
+  });
+};
+
+OrderBoard.prototype.saveDeadline = function (card) {
+  if (!card) return;
+  var self = this;
+  var orderId = card.dataset.orderId;
+  var order = this.allOrders.find(function (item) { return orderKey(item) === orderId; });
+  var input = card.querySelector('.confirmed-deadline');
+  var button = card.querySelector('.deadline-save');
+  var feedback = card.querySelector('.deadline-feedback');
+  var deadline = input ? String(input.value || '').trim() : '';
+  var previous = String(order && order['Confirmed Deadline'] || '').trim();
+
+  if (!deadline) {
+    feedback.textContent = 'Choose the date the shop is confirming for this order.';
+    if (input) input.focus();
+    return;
+  }
+  if (deadline === previous) {
+    feedback.textContent = 'This confirmed deadline is already saved. No email was sent.';
+    return;
+  }
+  if (button.disabled) return;
+
+  button.disabled = true;
+  button.textContent = 'Saving deadline…';
+  feedback.textContent = '';
+
+  callApi('setOrderDeadline', {
+    passcode: this.getPasscode(),
+    orderId: orderId,
+    deadline: deadline
+  }).then(function (res) {
+    button.disabled = false;
+    button.textContent = 'Confirm / update deadline';
+    if (!res || res.status !== 'ok') {
+      feedback.textContent = (res && res.message) || 'The confirmed deadline could not be saved.';
+      return;
+    }
+
+    if (order) order['Confirmed Deadline'] = res.deadline || deadline;
+    var notice = res.emailNotification || {};
+    if (res.alreadySet) {
+      feedback.textContent = 'This deadline was already saved. No duplicate email was queued.';
+    } else if (notice.status === 'Sent') {
+      feedback.textContent = 'Deadline saved. The customer notice had already been sent.';
+    } else if (notice.status === 'Failed') {
+      feedback.textContent = 'Deadline saved, but the earlier email attempt failed. Review EmailQueue and contact the customer directly.';
+    } else if (notice.queued) {
+      feedback.textContent = 'Deadline saved. Customer email queued; delivery is still pending.';
+    } else if (notice.reason === 'no_email') {
+      feedback.textContent = 'Deadline saved. No customer email address is on this order.';
+    } else {
+      feedback.textContent = 'Deadline saved, but the customer email was not queued. Check EmailQueue.';
+    }
+  }).catch(function () {
+    button.disabled = false;
+    button.textContent = 'Confirm / update deadline';
+    feedback.textContent = 'The server response was not received. Refresh this order before trying again.';
   });
 };
 
@@ -407,30 +516,197 @@ OrderBoard.prototype.recordPayment = function (card) {
       '<strong class="payment-status-summary">' + escapeHtml(res.paymentStatus) + '</strong>';
     amountInput.value = '';
     referenceInput.value = '';
-    feedback.textContent = amount > 0 ? 'Payment recorded. Verify the entry in the PaymentHistory sheet.' : 'Quotation saved. No payment has been recorded.';
+    if (amount > 0) {
+      var emailNotice = res.emailNotification || {};
+      feedback.textContent = 'Payment recorded. The transaction is shown below under Verify payment records.' +
+        (emailNotice.status === 'Sent'
+          ? ' The customer payment update email had already been sent.'
+          : emailNotice.status === 'Failed'
+            ? ' The earlier email attempt failed. Review EmailQueue and contact the customer directly.'
+            : emailNotice.queued
+              ? ' Customer payment update email queued; delivery is pending.'
+              : emailNotice.reason === 'no_email'
+                ? ' No customer email address is saved for this order.'
+                : ' Customer email was not queued. Check EmailQueue before retrying.');
+    } else {
+      feedback.textContent = 'Quotation saved. No payment has been recorded.';
+    }
     if (typeof window.jtUpdateOwnerOverview === 'function') window.jtUpdateOwnerOverview(self.allOrders);
     self.loadPaymentHistory(card);
   }).catch(function () {
     button.disabled = false;
     button.textContent = 'Save quote / record payment';
-    feedback.textContent = 'The response was not received. Check PaymentHistory before retrying to avoid duplicate entries.';
+    feedback.textContent = 'The response was not received. Select Verify payment records below before retrying to avoid a duplicate entry.';
   });
 };
 
 OrderBoard.prototype.loadPaymentHistory = function (card) {
-  var self = this;
   var target = card.querySelector('.payment-history');
+  var orderId = card.dataset.orderId;
+  var order = this.allOrders.find(function (item) { return orderKey(item) === orderId; });
+  var verifyButton = card.querySelector('[data-act="verify-payment"]');
   if (!target) return;
-  callApi('getPaymentHistory', {passcode:this.getPasscode(), orderId:card.dataset.orderId})
+  if (verifyButton) {
+    verifyButton.disabled = true;
+    verifyButton.textContent = 'Checking records…';
+  }
+  target.textContent = 'Loading payment records…';
+
+  callApi('getPaymentHistory', {passcode:this.getPasscode(), orderId:orderId})
     .then(function (res) {
-      if (!res || res.status !== 'ok') { target.textContent = 'Could not load payment history.'; return; }
-      if (!res.payments.length) { target.textContent = 'No payments recorded.'; return; }
-      target.innerHTML = '<strong>Recorded payments</strong><ul>' + res.payments.map(function (payment) {
-        return '<li>' + escapeHtml(formatDate(payment.timestamp)) + ' · ' +
-          escapeHtml(formatMoney(payment.amount)) + ' · ' + escapeHtml(payment.method) +
-          (payment.reference ? ' · Ref: ' + escapeHtml(payment.reference) : '') + '</li>';
-      }).join('') + '</ul>';
-    }).catch(function () { target.textContent = 'Could not load payment history.'; });
+      if (verifyButton) {
+        verifyButton.disabled = false;
+        verifyButton.textContent = 'Verify payment records';
+      }
+      if (!res || res.status !== 'ok' || !Array.isArray(res.payments)) {
+        target.textContent = 'Could not load payment records. No payment data was changed.';
+        return;
+      }
+
+      var payments = res.payments;
+      var historyCents = payments.reduce(function (sum, payment) {
+        return sum + Math.round((Number(payment.amount) || 0) * 100);
+      }, 0);
+      var summaryCents = Math.round((Number(order && order['Amount Paid']) || 0) * 100);
+      var totalCents = Math.round((Number(order && order['Agreed Total']) || 0) * 100);
+      var balanceCents = Math.max(0, totalCents - summaryCents);
+      var matches = historyCents === summaryCents;
+      var statusClass = matches ? 'is-matched' : 'is-mismatch';
+      var statusText = matches
+        ? 'Payment records match the order summary.'
+        : 'Mismatch found. Review before changing or recording any payment.';
+      var listHtml = payments.length
+        ? '<ul>' + payments.map(function (payment) {
+            return '<li>' + escapeHtml(formatDate(payment.timestamp)) + ' · ' +
+              escapeHtml(formatMoney(payment.amount)) + ' · ' + escapeHtml(payment.method) +
+              (payment.reference ? ' · Ref: ' + escapeHtml(payment.reference) : '') + '</li>';
+          }).join('') + '</ul>'
+        : '<p class="payment-verification-empty">No individual payment transactions are recorded.</p>';
+
+      var canReconcile = !matches && payments.length > 0 && totalCents > 0 && historyCents <= totalCents;
+      var reconcileHtml = canReconcile
+        ? '<button type="button" class="btn-verify-payment" data-act="reconcile-payment">Update order summary from these transactions</button>' +
+          '<p class="payment-verification-empty">This changes only the order summary. It does not verify a bank or GCash receipt. Check the transaction details before confirming.</p>'
+        : (!matches && historyCents > totalCents
+          ? '<p class="payment-verification-empty">Transaction total exceeds the agreed order price. Resolve this manually before updating the summary.</p>' : '');
+      target.innerHTML =
+        '<div class="payment-verification ' + statusClass + '">' +
+          '<strong>' + (matches ? 'Records match' : 'Needs review') + '</strong>' +
+          '<p>' + statusText + '</p>' +
+          '<div class="payment-verification-totals">' +
+            '<span>Transaction history: <b>' + escapeHtml(formatMoney(historyCents / 100)) + '</b></span>' +
+            '<span>Order summary says paid: <b>' + escapeHtml(formatMoney(summaryCents / 100)) + '</b></span>' +
+            '<span>Agreed total: <b>' + escapeHtml(totalCents > 0 ? formatMoney(totalCents / 100) : 'Not set') + '</b></span>' +
+            '<span>Balance from order summary: <b>' + escapeHtml(formatMoney(balanceCents / 100)) + '</b></span>' +
+          '</div>' +
+        '</div>' + reconcileHtml +
+        '<strong class="payment-history-heading">Individual transactions</strong>' + listHtml;
+    })
+    .catch(function () {
+      if (verifyButton) {
+        verifyButton.disabled = false;
+        verifyButton.textContent = 'Verify payment records';
+      }
+      target.textContent = 'Could not load payment records. No payment data was changed.';
+    });
+};
+
+OrderBoard.prototype.markPaymentVerified = function (card) {
+  var self = this;
+  var orderId = card.dataset.orderId;
+  var button = card.querySelector('[data-act="mark-payment-verified"]');
+  var feedback = card.querySelector('.payment-verification-feedback');
+  if (!button || button.disabled) return;
+
+  if (!window.confirm(
+    'Confirm that you checked the payment evidence for this order. The customer will see PAYMENT VERIFIED and receive one confirmation through the saved email or phone number. This notice will not be sent again for this order.'
+  )) return;
+
+  button.disabled = true;
+  button.textContent = 'Verifying payment…';
+  if (feedback) feedback.textContent = 'Saving verification and preparing the customer notice…';
+
+  callApi('markPaymentVerified', {
+    passcode: this.getPasscode(),
+    orderId: orderId
+  }).then(function (res) {
+    if (!res || res.status !== 'ok') {
+      button.disabled = false;
+      button.textContent = 'Mark payment as verified';
+      if (feedback) feedback.textContent = (res && res.message) || 'Payment could not be verified.';
+      return;
+    }
+
+    var order = self.allOrders.find(function (item) { return orderKey(item) === orderId; });
+    if (order) {
+      order['Payment Verified'] = true;
+      order['Payment Verified At'] = res.verifiedAt || new Date().toISOString();
+      order['Payment Notice Status'] = res.notificationStatus || order['Payment Notice Status'] || '';
+      order['Payment Notice Channel'] = res.notificationChannel || order['Payment Notice Channel'] || '';
+    }
+
+    var state = card.querySelector('.payment-verification-state');
+    if (state) {
+      state.className = 'payment-verification-state is-verified';
+      state.textContent = 'PAYMENT VERIFIED';
+    }
+
+    button.textContent = res.alreadyVerified ? 'Already verified' : 'Payment verified';
+    button.remove();
+    var help = card.querySelector('.payment-verification-help');
+    if (help) help.remove();
+
+    if (feedback) {
+      var noticeStatus = String(res.notificationStatus || 'Not sent');
+      var noticeChannel = String(res.notificationChannel || 'None');
+      var noticeMessage = res.notificationMessage || 'The customer can see the verification in order lookup.';
+      feedback.textContent = 'Verified successfully. ' + noticeMessage +
+        ' Notification status: ' + noticeStatus + ' (' + noticeChannel + ').';
+    }
+  }).catch(function () {
+    button.disabled = false;
+    button.textContent = 'Mark payment as verified';
+    if (feedback) feedback.textContent = 'The response was not received. Refresh the order before trying again. The backend prevents repeat notices after a successful verification.';
+  });
+};
+
+OrderBoard.prototype.reconcilePaymentSummary = function (card) {
+  var self = this;
+  var orderId = card.dataset.orderId;
+  var button = card.querySelector('[data-act="reconcile-payment"]');
+  var target = card.querySelector('.payment-history');
+  if (!button || button.disabled) return;
+  if (!window.confirm('Update this order’s Amount Paid and Payment Status using the sum of its recorded transactions? This will not add or delete transactions.')) return;
+  button.disabled = true;
+  button.textContent = 'Updating order summary…';
+  callApi('reconcilePaymentSummary', {passcode:this.getPasscode(), orderId:orderId})
+    .then(function (res) {
+      if (!res || res.status !== 'ok') {
+        button.disabled = false;
+        button.textContent = 'Update order summary from these transactions';
+        if (target) target.insertAdjacentHTML('afterbegin', '<p class="payment-verification-empty">' + escapeHtml((res && res.message) || 'Could not update the order summary.') + '</p>');
+        return;
+      }
+      var order = self.allOrders.find(function (item) { return orderKey(item) === orderId; });
+      if (order) {
+        order['Amount Paid'] = res.paid;
+        order['Payment Status'] = res.paymentStatus;
+        order['Payment Method'] = res.method || order['Payment Method'] || '';
+      }
+      var paidLabel = card.querySelector('.payment-paid-summary');
+      var balanceLabel = card.querySelector('.payment-balance-summary');
+      var statusLabel = card.querySelector('.payment-status-summary');
+      if (paidLabel) paidLabel.textContent = 'Paid after save: ' + formatMoney(res.paid);
+      if (balanceLabel) balanceLabel.textContent = 'Balance after save: ' + formatMoney(res.balance);
+      if (statusLabel) statusLabel.textContent = res.paymentStatus;
+      if (typeof window.jtUpdateOwnerOverview === 'function') window.jtUpdateOwnerOverview(self.allOrders);
+      self.loadPaymentHistory(card);
+    })
+    .catch(function () {
+      button.disabled = false;
+      button.textContent = 'Update order summary from these transactions';
+      if (target) target.textContent = 'The server response was not received. Refresh and verify the order before retrying.';
+    });
 };
 
 OrderBoard.prototype.showNotifyTag = function (card, isEmail, hasContact, notification, status) {
@@ -662,37 +938,106 @@ OrderBoard.prototype.fetchDesign = function (orderId, thumb) {
   if (!this.designCache[key]) {
     this.designCache[key] = callApi('getDesignImage',
       { passcode: this.getPasscode(), orderId: orderId, thumb: !!thumb }, 60000)
-      .then(function (res) { return res && res.status === 'ok' ? res : null; })
-      .catch(function () { return null; });
+      .then(function (res) {
+        if (!res || res.status !== 'ok') {
+          delete self.designCache[key];
+          return {
+            status: 'error',
+            message: (res && res.message) || 'The design service did not return a file.'
+          };
+        }
+
+        const mimeType = String(res.mimeType || '').trim().toLowerCase();
+        const data = typeof res.data === 'string' ? res.data.replace(/\s+/g, '') : '';
+        const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+        if (allowedTypes.indexOf(mimeType) === -1 || (!data && !(thumb && mimeType === 'application/pdf'))) {
+          delete self.designCache[key];
+          return {
+            status: 'error',
+            message: 'The design service returned an incomplete or unsupported preview.'
+          };
+        }
+        return Object.assign({}, res, { mimeType: mimeType, data: data });
+      })
+      .catch(function (error) {
+        delete self.designCache[key];
+        return {
+          status: 'error',
+          message: error && error.message ? error.message : 'Could not reach the design service.'
+        };
+      });
   }
-  return this.designCache[key].then(function (res) {
-    if (!res) delete self.designCache[key];
-    return res;
-  });
+  return this.designCache[key];
 };
 
 OrderBoard.prototype.loadThumbs = function () {
   const self = this;
   const queue = Array.prototype.slice.call(this.listEl.querySelectorAll('.design-preview'));
 
+  function showUnavailable(el, message) {
+    if (!el || !el.isConnected) return;
+    const image = el.querySelector('img[data-object-url]');
+    if (image && image.dataset.objectUrl) URL.revokeObjectURL(image.dataset.objectUrl);
+    el.textContent = 'Preview unavailable';
+    el.title = message || 'The design preview could not be loaded.';
+    el.classList.add('design-preview-error');
+  }
+
   function next() {
     const el = queue.shift();
     if (!el) return;
-    self.fetchDesign(el.dataset.orderId, true).then(function (res) {
+    const card = el.closest('.order');
+    const orderId = el.dataset.orderId || (card && card.dataset.orderId) || '';
+    if (!orderId) {
+      showUnavailable(el, 'This order is missing its order ID.');
+      next();
+      return;
+    }
+
+    self.fetchDesign(orderId, true).then(function (res) {
       if (!el.isConnected) return;
-      if (res && res.mimeType.indexOf('image/') === 0) {
-        const img = new Image();
-        img.alt = 'Design preview';
-        img.src = 'data:' + res.mimeType + ';base64,' + res.data;
-        el.textContent = '';
-        el.appendChild(img);
-      } else {
-        el.textContent = 'Open file';
+      if (!res || res.status !== 'ok') {
+        showUnavailable(el, (res && res.message) || 'The design preview could not be loaded.');
+        return;
       }
+
+      if (res.mimeType.indexOf('image/') === 0) {
+        try {
+          const objectUrl = base64ToBlobUrl(res.data, res.mimeType);
+          const img = new Image();
+          img.alt = 'Customer-submitted design';
+          img.dataset.objectUrl = objectUrl;
+          img.onerror = function () {
+            URL.revokeObjectURL(objectUrl);
+            showUnavailable(el, 'The file was retrieved, but the browser could not display this image.');
+          };
+          img.onload = function () {
+            if (!el.isConnected) URL.revokeObjectURL(objectUrl);
+            else {
+              el.title = 'View the customer-submitted design';
+              el.classList.remove('design-preview-error');
+            }
+          };
+          el.textContent = '';
+          el.appendChild(img);
+          img.src = objectUrl;
+        } catch (error) {
+          showUnavailable(el, error && error.message ? error.message : 'The image data could not be displayed.');
+        }
+      } else if (res.mimeType === 'application/pdf') {
+        el.textContent = 'Open PDF';
+        el.title = 'Open the customer-submitted PDF design';
+        el.classList.remove('design-preview-error');
+      } else {
+        showUnavailable(el, 'This design file type cannot be previewed.');
+      }
+    }).catch(function (error) {
+      showUnavailable(el, error && error.message ? error.message : 'The design preview could not be loaded.');
     }).then(next, next);
   }
+
   next();
-  next(); // two at a time
+  next(); // Load at most two previews at a time.
 };
 
 function base64ToBlobUrl(base64, mimeType) {
@@ -728,26 +1073,32 @@ OrderBoard.prototype.openDesign = function (orderId) {
   box.classList.remove('hidden');
 
   this.fetchDesign(orderId, false).then(function (res) {
-    if (!res) {
-      body.textContent = 'Could not load the design file. Please try again.';
+    if (!res || res.status !== 'ok') {
+      body.textContent = (res && res.message) || 'Could not load the design file. Please try again.';
       return;
     }
-    const url = base64ToBlobUrl(res.data, res.mimeType);
-    body.textContent = '';
-    if (res.mimeType.indexOf('image/') === 0) {
-      const img = new Image();
-      img.alt = 'Customer design';
-      img.src = url;
-      body.appendChild(img);
+    try {
+      const url = base64ToBlobUrl(res.data, res.mimeType);
+      body.textContent = '';
+      if (res.mimeType.indexOf('image/') === 0) {
+        const img = new Image();
+        img.alt = 'Customer-submitted design';
+        img.src = url;
+        body.appendChild(img);
+      }
+      const link = document.createElement('a');
+      link.className = 'btn btn-outline';
+      link.href = url;
+      link.textContent = res.mimeType.indexOf('image/') === 0 ? 'Download image' : 'Open PDF';
+      if (res.mimeType.indexOf('image/') === 0) link.download = res.name || 'design';
+      else link.target = '_blank';
+      link.rel = 'noopener';
+      body.appendChild(link);
+    } catch (error) {
+      body.textContent = error && error.message ? error.message : 'The design file could not be opened.';
     }
-    const link = document.createElement('a');
-    link.className = 'btn btn-outline';
-    link.href = url;
-    link.textContent = res.mimeType.indexOf('image/') === 0 ? 'Download image' : 'Open PDF';
-    if (res.mimeType.indexOf('image/') === 0) link.download = res.name || 'design';
-    else link.target = '_blank';
-    link.rel = 'noopener';
-    body.appendChild(link);
+  }).catch(function (error) {
+    body.textContent = error && error.message ? error.message : 'Could not load the design file. Please try again.';
   });
 };
 

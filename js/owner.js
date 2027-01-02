@@ -5,6 +5,7 @@
 
 document.addEventListener('DOMContentLoaded', function () {
   const gate = document.getElementById('gate');
+  const workerPortal = isManagementPortal();
   const dashboard = document.getElementById('dashboard');
   const passcodeInput = document.getElementById('passcode');
   const loginBtn = document.getElementById('login-btn');
@@ -20,6 +21,8 @@ document.addEventListener('DOMContentLoaded', function () {
   let togglingSite = false;
   let inactivityTimer = null;
   const INACTIVITY_LIMIT_MS = 15 * 60 * 1000;
+  let visitorRefreshTimer = null;
+  let websiteAnalyticsLoading = false;
 
   const board = new OrderBoard({
     listEl: document.getElementById('order-list'),
@@ -33,6 +36,7 @@ document.addEventListener('DOMContentLoaded', function () {
   setupSiteToggle();
   window.jtUpdateOwnerOverview = renderOwnerOverview;
   setupRecentOrderActions();
+  setupVisitorAnalyticsControls();
 
   function formatOwnerMoney(value) {
     return (Number(value) || 0).toLocaleString('en-PH', {
@@ -168,6 +172,94 @@ document.addEventListener('DOMContentLoaded', function () {
     }).join('');
   }
 
+  function setupVisitorAnalyticsControls() {
+    const refreshButton = document.getElementById('refresh-visits');
+    if (refreshButton) {
+      refreshButton.addEventListener('click', loadWebsiteAnalytics);
+    }
+  }
+
+  function formatVisitTimestamp(value) {
+    const date = new Date(value);
+    if (isNaN(date.getTime())) return 'Time unavailable';
+    return date.toLocaleString('en-PH', {
+      day: '2-digit',
+      month: 'short',
+      hour: 'numeric',
+      minute: '2-digit',
+      timeZone: 'Asia/Manila'
+    });
+  }
+
+  function loadWebsiteAnalytics() {
+    if (!workerPortal || websiteAnalyticsLoading) return;
+
+    websiteAnalyticsLoading = true;
+    const refreshButton = document.getElementById('refresh-visits');
+    const recentTarget = document.getElementById('recent-visits');
+    if (refreshButton) {
+      refreshButton.disabled = true;
+      refreshButton.textContent = 'Updating…';
+    }
+
+    callApi('getWebsiteAnalytics', {}, 20000)
+      .then(function (res) {
+        if (!res || res.status !== 'ok') {
+          const detail = res && res.message
+            ? String(res.message).slice(0, 220)
+            : 'The analytics service returned no usable response.';
+          recentTarget.textContent = '';
+          const error = document.createElement('p');
+          error.className = 'owner-empty';
+          error.textContent = 'Visitor statistics are unavailable. ' + detail;
+          recentTarget.appendChild(error);
+          return;
+        }
+
+        document.getElementById('visits-today').textContent =
+          (Number(res.visitsToday) || 0).toLocaleString('en-PH');
+        document.getElementById('visits-week').textContent =
+          (Number(res.visitsLast7Days) || 0).toLocaleString('en-PH');
+        document.getElementById('visits-total').textContent =
+          (Number(res.visitsAllTime) || 0).toLocaleString('en-PH');
+
+        const visits = Array.isArray(res.recentVisits) ? res.recentVisits : [];
+        if (!visits.length) {
+          recentTarget.innerHTML = '<p class="owner-empty">No website visits have been recorded yet.</p>';
+        } else {
+          recentTarget.innerHTML = visits.map(function (visit) {
+            const page = escapeHtml(visit.page || 'Website');
+            const referrer = String(visit.referrer || 'Direct');
+            const source = referrer.toLowerCase() === 'direct'
+              ? 'Direct visit'
+              : 'Referred by ' + referrer;
+            return '<div class="owner-visit-row">' +
+              '<div class="owner-visit-main"><strong>' + page + '</strong>' +
+              '<small>' + escapeHtml(source) + '</small></div>' +
+              '<time>' + escapeHtml(formatVisitTimestamp(visit.timestamp)) + '</time>' +
+            '</div>';
+          }).join('');
+        }
+
+        document.getElementById('visits-updated').textContent =
+          'Last refreshed at ' + new Date().toLocaleTimeString('en-PH', {
+            hour: 'numeric',
+            minute: '2-digit',
+            timeZone: 'Asia/Manila'
+          }) + '. Anonymous browser-tab visits; repeat loads are deduplicated for up to six hours.';
+      })
+      .catch(function () {
+        recentTarget.innerHTML = '<p class="owner-empty">Could not load visitor statistics. Check the connection and refresh.</p>';
+      })
+      .finally(function () {
+        websiteAnalyticsLoading = false;
+        if (refreshButton) {
+          refreshButton.disabled = false;
+          refreshButton.textContent = 'Refresh';
+        }
+      });
+  }
+
   function setupRecentOrderActions() {
     document.getElementById('recent-orders').addEventListener('click', function (event) {
       const button = event.target.closest('[data-open-order]');
@@ -194,6 +286,19 @@ document.addEventListener('DOMContentLoaded', function () {
   }
 
   function logout(message) {
+    if (visitorRefreshTimer) window.clearInterval(visitorRefreshTimer);
+    visitorRefreshTimer = null;
+    if (workerPortal) {
+      fetch('/api/logout', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}'
+      }).catch(function () {}).finally(function () {
+        window.location.replace('/');
+      });
+      return;
+    }
     clearInactivityTimer();
     sessionStorage.removeItem('ownerPasscode');
     savedPasscode = '';
@@ -210,12 +315,23 @@ document.addEventListener('DOMContentLoaded', function () {
     gate.classList.add('hidden');
     dashboard.classList.remove('hidden');
     logoutBtn.classList.remove('hidden');
-    siteControl.classList.remove('hidden');
-    siteToggle.disabled = true;
-    loadSiteStatus();
+    if (workerPortal) {
+      // Site shutdown is reserved for the admin role.
+      siteControl.classList.add('hidden');
+      siteToggle.disabled = true;
+    } else {
+      siteControl.classList.remove('hidden');
+      siteToggle.disabled = true;
+      loadSiteStatus();
+    }
     renderOwnerOverview(orders || []);
     board.setOrders(orders);
     resetInactivityTimer();
+    if (workerPortal) {
+      loadWebsiteAnalytics();
+      if (visitorRefreshTimer) window.clearInterval(visitorRefreshTimer);
+      visitorRefreshTimer = window.setInterval(loadWebsiteAnalytics, 60000);
+    }
   }
 
   function setupSiteToggle() {
@@ -307,6 +423,7 @@ document.addEventListener('DOMContentLoaded', function () {
         }
 
         savedPasscode = passcode;
+        passcodeInput.value = '';
         showDashboard(res.orders || []);
       })
       .catch(function () {
@@ -316,10 +433,24 @@ document.addEventListener('DOMContentLoaded', function () {
       });
   }
 
-  loginBtn.addEventListener('click', login);
-  passcodeInput.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter') login();
-  });
+  if (workerPortal) {
+    gateError.textContent = 'Checking your secure session…';
+    callApi('getOrders', {}).then(function (res) {
+      if (!res || res.status !== 'ok') {
+        window.location.replace('/');
+        return;
+      }
+      savedPasscode = 'worker-session';
+      showDashboard(res.orders || []);
+    }).catch(function () {
+      window.location.replace('/');
+    });
+  } else {
+    loginBtn.addEventListener('click', login);
+    passcodeInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') login();
+    });
+  }
 
   logoutBtn.addEventListener('click', function () { logout('You have been logged out.'); });
 
@@ -342,6 +473,6 @@ document.addEventListener('DOMContentLoaded', function () {
     }
   });
 
-  // Require a fresh passcode after every page load.
-  sessionStorage.removeItem('ownerPasscode');
+  // The Worker owns the authenticated session; no browser passcode is stored.
+  if (!workerPortal) sessionStorage.removeItem('ownerPasscode');
 });

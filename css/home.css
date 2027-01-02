@@ -1073,3 +1073,49 @@
   .home-page .faq-question,
   .home-page .footer-col a { transition: none !important; }
 }
+
+
+.form-honeypot {
+  position: absolute !important;
+  left: -10000px !important;
+  top: auto !important;
+  width: 1px !important;
+  height: 1px !important;
+  overflow: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+
+
+/* Clear, numbered sections make the customer order form easier to scan. */
+.form-step-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+  margin: 30px 0 14px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+.form-step-heading > span {
+  flex: 0 0 auto;
+  color: var(--amber);
+  font: 10px var(--font-mono);
+  letter-spacing: .08em;
+  padding-top: 4px;
+}
+.form-step-heading h3 {
+  margin: 0;
+  color: var(--text);
+  font: 600 14px var(--font-body);
+}
+.form-step-heading p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+.form-step-heading:first-of-type { margin-top: 18px; }
+@media (max-width: 520px) {
+  .form-step-heading { gap: 10px; margin-top: 24px; }
+}
