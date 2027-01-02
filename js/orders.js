@@ -1047,6 +1047,16 @@ function base64ToBlobUrl(base64, mimeType) {
   return URL.createObjectURL(new Blob([bytes], { type: mimeType }));
 }
 
+function releaseLightboxUrl(box) {
+  if (!box || !box.currentObjectUrl) return;
+  const objectUrl = box.currentObjectUrl;
+  box.currentObjectUrl = '';
+  // Keep the URL valid briefly so a just-opened PDF or download can finish.
+  window.setTimeout(function () {
+    URL.revokeObjectURL(objectUrl);
+  }, 60000);
+}
+
 function getLightbox() {
   let box = document.getElementById('lightbox');
   if (box) return box;
@@ -1064,6 +1074,7 @@ function getLightbox() {
   document.body.appendChild(box);
 
   function closeLightbox() {
+    releaseLightboxUrl(box);
     box.classList.add('hidden');
     const previous = box.returnFocus;
     if (previous && document.contains(previous) && typeof previous.focus === 'function') previous.focus();
@@ -1103,6 +1114,7 @@ function getLightbox() {
 
 OrderBoard.prototype.openDesign = function (orderId) {
   const box = getLightbox();
+  releaseLightboxUrl(box);
   const body = box.querySelector('.lightbox-body');
   box.returnFocus = document.activeElement;
   body.textContent = 'Loading design…';
@@ -1116,6 +1128,7 @@ OrderBoard.prototype.openDesign = function (orderId) {
     }
     try {
       const url = base64ToBlobUrl(res.data, res.mimeType);
+      box.currentObjectUrl = url;
       body.textContent = '';
       if (res.mimeType.indexOf('image/') === 0) {
         const img = new Image();
@@ -1154,7 +1167,7 @@ function renderRosterTable(players) {
       '</strong> · ' + escapeHtml(sizeSummary(counts, ' · ')) + '</div>' +
     '<div class="table-wrap"><table class="roster-table"><thead><tr>' +
       '<th>#</th><th>Name</th><th>No.</th><th>Size</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
-    '<button type="button" class="btn btn-outline btn-small" data-act="roster-csv">Download image CSV</button>';
+    '<button type="button" class="btn btn-outline btn-small" data-act="roster-csv">Download roster CSV</button>';
 }
 
 OrderBoard.prototype.toggleRoster = function (card) {
