@@ -42,7 +42,7 @@
             <button class="btn btn-primary btn-block" id="admin-login-btn" type="button">Enter as Admin</button>
           </div>
         </div>
-        <div class="error-text" id="gate-error">Checking your secure session…</div>
+        <div class="error-text" id="gate-error" role="status" aria-live="polite" aria-atomic="true">Checking your secure session…</div>
       </div>
     </div>
 
@@ -59,7 +59,7 @@
         </div>
       </div>
 
-      <div id="inbox"></div>
+      <div id="inbox" role="region" aria-label="Customer messages" aria-live="polite" aria-relevant="additions text"></div>
 
       <div class="toolbar">
         <label class="sr-only" for="search-box">Search orders</label>
@@ -72,7 +72,7 @@
           <option value="Ongoing">Ongoing</option>
           <option value="Done">Done</option>
         </select>
-        <span class="order-count" id="order-count"></span>
+        <span class="order-count" id="order-count" role="status" aria-live="polite" aria-atomic="true"></span>
       </div>
       <div class="order-list" id="order-list"></div>
       <div class="pager" id="pager"></div>
