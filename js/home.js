@@ -53,7 +53,11 @@ function setupConsent() {
   agreeBtn.addEventListener('click', function () {
     localStorage.setItem('jt_consent', '1');
     overlay.classList.remove('open');
-    if (previousFocus && typeof previousFocus.focus === 'function') previousFocus.focus();
+    const returnTarget = previousFocus && previousFocus !== document.body &&
+      document.contains(previousFocus) && typeof previousFocus.focus === 'function'
+      ? previousFocus
+      : document.getElementById('main-content');
+    if (returnTarget && typeof returnTarget.focus === 'function') returnTarget.focus();
   });
 
   leaveBtn.addEventListener('click', function () {
