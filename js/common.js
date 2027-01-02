@@ -161,12 +161,39 @@ function postApiViaIframe_(action, params, timeoutMs) {
       callback(value);
     }
 
+    function isTrustedAppsScriptMessageOrigin_(origin) {
+      try {
+        const parsed = new URL(String(origin || ''));
+        const hostname = parsed.hostname.toLowerCase();
+        return parsed.protocol === 'https:' && (
+          hostname === 'script.google.com' ||
+          hostname === 'script.googleusercontent.com' ||
+          hostname.endsWith('.script.googleusercontent.com')
+        );
+      } catch (error) {
+        return false;
+      }
+    }
+
     function onMessage(event) {
-      // Apps Script HtmlService can wrap the response in an additional
-      // sandboxed frame, so event.source may not equal this outer iframe.
-      // Match the unpredictable one-time request ID instead.
+      // Apps Script may redirect the response into a Google-hosted sandbox.
+      // Accept only the documented Apps Script host family and this request's
+      // unpredictable one-time ID; do not trust arbitrary window messages.
+      if (!isTrustedAppsScriptMessageOrigin_(event.origin)) return;
+
       const data = event.data;
-      if (!data || data.type !== 'jt-api-result' || data.requestId !== requestId) return;
+      if (
+        !data ||
+        typeof data !== 'object' ||
+        Array.isArray(data) ||
+        data.type !== 'jt-api-result' ||
+        data.requestId !== requestId ||
+        !Object.prototype.hasOwnProperty.call(data, 'result') ||
+        !data.result ||
+        typeof data.result !== 'object' ||
+        Array.isArray(data.result)
+      ) return;
+
       finish(resolve, data.result);
     }
 
