@@ -469,12 +469,16 @@ function requestPortalLoginCode_(p) {
   var otpKey = portalOtpCacheKey_('otp', email);
   var cooldownKey = portalOtpCacheKey_('cooldown', email);
   var rateKey = portalOtpCacheKey_('rate', email);
+  var lockoutKey = portalOtpCacheKey_('lockout', email);
   var lock = LockService.getScriptLock();
   var locked = false;
 
   try {
     lock.waitLock(5000);
     locked = true;
+    if (cache.get(lockoutKey)) {
+      return errorOut_('Too many incorrect codes. Please wait ten minutes before requesting another code.');
+    }
     if (cache.get(cooldownKey)) {
       return errorOut_('A verification code was sent recently. Please wait two minutes.');
     }
@@ -497,8 +501,6 @@ function requestPortalLoginCode_(p) {
     };
 
     cache.put(otpKey, JSON.stringify(record), 600);
-    cache.put(cooldownKey, '1', 120);
-    cache.put(rateKey, String(recentRequests + 1), 600);
 
     // Send immediately: login codes must not sit behind ordinary transactional
     // email throttling. This action is callable only by the secret-bearing Worker.
@@ -510,6 +512,16 @@ function requestPortalLoginCode_(p) {
         '\n\nIf you did not request this code, you can ignore this email.',
       name: 'Jueh Tailoring'
     });
+
+    // Start resend limits only after MailApp accepts the message. A failed
+    // delivery must not consume the user's cooldown or request allowance.
+    try {
+      cache.put(cooldownKey, '1', 120);
+      cache.put(rateKey, String(recentRequests + 1), 600);
+    } catch (rateErr) {
+      Logger.log('Portal email sent; resend-limit cache warning: ' +
+        (rateErr && rateErr.message ? rateErr.message : rateErr));
+    }
 
     return jsonOut_({ status: 'ok', message: 'Verification code sent.' });
   } catch (err) {
@@ -535,12 +547,16 @@ function verifyPortalLoginCode_(p) {
 
   var cache = CacheService.getScriptCache();
   var otpKey = portalOtpCacheKey_('otp', email);
+  var lockoutKey = portalOtpCacheKey_('lockout', email);
   var lock = LockService.getScriptLock();
   var locked = false;
 
   try {
     lock.waitLock(5000);
     locked = true;
+    if (cache.get(lockoutKey)) {
+      return errorOut_('Too many incorrect codes. Please wait ten minutes before trying again.');
+    }
     var raw = cache.get(otpKey);
     if (!raw) return errorOut_('The verification code is invalid or expired.');
 
@@ -557,13 +573,19 @@ function verifyPortalLoginCode_(p) {
       return errorOut_('The verification code is invalid or expired.');
     }
     if (Number(record.attempts || 0) >= 5) {
+      cache.put(lockoutKey, '1', 600);
       cache.remove(otpKey);
-      return errorOut_('Too many incorrect codes. Request a new verification code.');
+      return errorOut_('Too many incorrect codes. Please wait ten minutes before trying again.');
     }
 
     var candidateHash = hashToken_(email + '|' + code + '|' + String(record.salt || ''));
     if (!constantTimeEquals_(candidateHash, String(record.hash || ''))) {
       record.attempts = Number(record.attempts || 0) + 1;
+      if (record.attempts >= 5) {
+        cache.put(lockoutKey, '1', 600);
+        cache.remove(otpKey);
+        return errorOut_('Too many incorrect codes. Please wait ten minutes before trying again.');
+      }
       cache.put(otpKey, JSON.stringify(record), Math.max(1, Math.min(600, remainingSeconds)));
       return errorOut_('The verification code is incorrect.');
     }
@@ -612,6 +634,9 @@ function authorizePortalAction_(action, p) {
   }
   if ((action === 'getAdminOrders' || action === 'setSiteStatus') && role !== 'admin') {
     return errorOut_('Administrator access is required for this action.');
+  }
+  if ((action === 'getOrders' || action === 'getWebsiteAnalytics') && role !== 'owner') {
+    return errorOut_('Owner access is required for this action.');
   }
 
   // Existing business logic continues to use the established passcode helpers,
