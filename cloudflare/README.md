@@ -21,15 +21,17 @@ Add or confirm these two secrets:
 
 Do not put either secret in source code, GitHub, or browser JavaScript.
 
-The current deployment URL supplied for the portal is:
+The currently deployed Worker binding was checked on 2027-01-02 and points
+to an Apps Script deployment ending in `GXM/exec`. The source previously
+documented a different deployment ending in `VCRv/exec`. These URLs must not
+be treated as interchangeable. Keep the currently configured Worker value
+until the Apps Script deployment behind it has been verified.
 
-
-
-`https://script.google.com/macros/s/AKfycbzG5sf6JQODommsPaBFb3Vu56u_knG35Hgp84FYmwOzZ48KfBHpBhbGoIjOUjLBVCRv/exec`
-
-Confirm that this deployment uses the latest `apps-script/Code.gs` containing
-`portalRequestLoginCode`, `portalVerifyLoginCode`, and `authorizePortalAction_`.
-A URL by itself does not prove the deployment is running the current source.
+The Cloudflare setting confirms only which URL the Worker calls. It does not
+prove that the Apps Script deployment is running the latest source. The active
+deployment must contain the latest `apps-script/Code.gs` with
+`portalRequestLoginCode`, `portalVerifyLoginCode`, and
+`authorizePortalAction_`.
 
 ## 2. Deploy the Worker
 
@@ -38,6 +40,12 @@ A URL by itself does not prove the deployment is running the current source.
 3. In the Cloudflare Worker editor for `jueh-tailoring-portal`, replace the
    default Hello World script with this file.
 4. Save and deploy.
+
+The deployed Worker also requires a Cloudflare Rate Limiting binding named
+`PORTAL_AUTH_RATE_LIMITER`, configured for 8 requests per 60 seconds per
+client IP. The Worker fails closed with HTTP 503 if this binding is missing.
+Preserve the `PORTAL_WORKER_SECRET` and `SESSION_SECRET` bindings when
+re-deploying.
 
 The Worker serves the dashboard HTML, CSS, and JavaScript from the public
 GitHub branch `b`. Keep that branch available while this Worker uses it.
@@ -81,8 +89,12 @@ After deployment:
 - The session uses an HMAC-signed, HttpOnly, Secure, SameSite=Strict cookie.
   It expires after 15 minutes without portal requests; dashboard inactivity
   handling also logs the user out.
-- Email codes expire after 10 minutes, are single-use, and are rate-limited in
-  Apps Script.
+- Email codes expire after 10 minutes, are single-use, and are limited to
+  three requests per email in ten minutes. A successful send starts the
+  two-minute resend cooldown. Five incorrect codes trigger a ten-minute
+  lockout for that email.
+- The Worker separately rate-limits both code requests and code verification
+  to 8 attempts per minute per client IP.
 - The Worker allowlists management actions and injects the role and shared
   secret server-side. It discards passcodes and security fields supplied by
   the browser.
