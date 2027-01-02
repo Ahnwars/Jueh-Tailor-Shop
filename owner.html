@@ -33,7 +33,7 @@
           <input type="password" id="passcode" autocomplete="current-password" placeholder="Not used on the secure portal">
         </div>
         <button class="btn btn-primary btn-block hidden" id="login-btn" type="button">Continue</button>
-        <div class="error-text" id="gate-error">Checking your secure session…</div>
+        <div class="error-text" id="gate-error" role="status" aria-live="polite" aria-atomic="true">Checking your secure session…</div>
       </div>
     </div>
 
@@ -158,7 +158,7 @@
           </div>
         </section>
 
-        <section id="inbox" class="owner-inbox-section" aria-label="Customer messages"></section>
+        <section id="inbox" class="owner-inbox-section" aria-label="Customer messages" aria-live="polite" aria-relevant="additions text"></section>
 
         <section id="orders-section" class="owner-orders-section">
           <div class="owner-section-heading">
@@ -176,7 +176,7 @@
               <option value="Ongoing">Ongoing</option>
               <option value="Done">Done</option>
             </select>
-            <span class="order-count" id="order-count"></span>
+            <span class="order-count" id="order-count" role="status" aria-live="polite" aria-atomic="true"></span>
           </div>
           <div class="order-list" id="order-list"></div>
           <div class="pager" id="pager"></div>
