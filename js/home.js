@@ -590,7 +590,7 @@ function setupOrderForm() {
     }, 0);
   }
 
-  form.setAttribute('autocomplete', 'off');
+  form.setAttribute('autocomplete', 'on');
   clearUnsubmittedOrderForm();
   window.addEventListener('pageshow', function (event) {
     // Preserve an unfinished form when the browser restores this page from BFCache.
