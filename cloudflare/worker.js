@@ -61,6 +61,72 @@ const ADMIN_ONLY_ACTIONS = new Set([
   "setSiteStatus"
 ]);
 
+const OWNER_ONLY_ACTIONS = new Set([
+  "getOrders",
+  "getWebsiteAnalytics"
+]);
+
+async function authRateLimitResponse(request, env, scope) {
+  const limiter = env.PORTAL_AUTH_RATE_LIMITER;
+  if (!limiter || typeof limiter.limit !== "function") {
+    console.error(JSON.stringify({
+      event: "portal_auth_rate_limit_unavailable",
+      reason: "binding_missing"
+    }));
+    return jsonResponse(
+      { status: "error", message: "The authentication service is temporarily unavailable. Try again later." },
+      503
+    );
+  }
+
+  const clientIp = request.headers.get("CF-Connecting-IP") || "";
+  if (!clientIp) {
+    console.error(JSON.stringify({
+      event: "portal_auth_rate_limit_unavailable",
+      reason: "client_ip_missing"
+    }));
+    return jsonResponse(
+      { status: "error", message: "The authentication service is temporarily unavailable. Try again later." },
+      503
+    );
+  }
+
+  try {
+    const digest = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(clientIp)
+    );
+    const key = scope + ":" + base64UrlEncode(new Uint8Array(digest));
+    const decision = await limiter.limit({ key: key });
+    if (!decision || decision.success !== true) {
+      return jsonResponse(
+        { status: "error", message: "Too many authentication attempts. Wait one minute and try again." },
+        429,
+        { "Retry-After": "60" }
+      );
+    }
+    return null;
+  } catch (error) {
+    console.error(JSON.stringify({
+      event: "portal_auth_rate_limit_unavailable",
+      reason: "limiter_error"
+    }));
+    return jsonResponse(
+      { status: "error", message: "The authentication service is temporarily unavailable. Try again later." },
+      503
+    );
+  }
+}
+
+function portalAuthErrorCategory(error) {
+  const message = String(error && error.message ? error.message : "");
+  if (message.indexOf("APPS_SCRIPT_URL") !== -1) return "invalid_apps_script_url";
+  if (message.indexOf("PORTAL_WORKER_SECRET") !== -1) return "worker_secret_missing";
+  if (message.indexOf("returned HTTP") !== -1) return "apps_script_http_error";
+  if (message.indexOf("did not return JSON") !== -1) return "apps_script_non_json_response";
+  return "apps_script_unavailable";
+}
+
 const LOGIN_HTML = [
   "<!doctype html>",
   '<html lang="en">',
@@ -327,6 +393,8 @@ async function callAppsScript(env, payload) {
 
 async function requestLoginCode(request, env) {
   if (!sameOriginPost(request)) return jsonResponse({ status: "error", message: "Request rejected." }, 403);
+  const rateLimitResponse = await authRateLimitResponse(request, env, "request-code");
+  if (rateLimitResponse) return rateLimitResponse;
   let body;
   try { body = await readJsonBody(request, 3000); }
   catch (error) { return jsonResponse({ status: "error", message: "Invalid request." }, 400); }
@@ -358,13 +426,30 @@ async function requestLoginCode(request, env) {
       });
     }
     if (/sent recently|too many verification requests/i.test(message)) {
+      const retryAfter = /sent recently/i.test(message) ? "120" : "600";
       return jsonResponse(
         { status: "error", message: message },
-        429
+        429,
+        { "Retry-After": retryAfter }
       );
     }
+    const failureReason = /could not send a verification code/i.test(message)
+      ? "email_delivery_failed"
+      : /unauthorized portal service/i.test(message)
+        ? "worker_secret_mismatch"
+        : /unknown action/i.test(message)
+          ? "portal_handler_missing_or_old_deployment"
+          : "backend_rejected_login_request";
+    console.error(JSON.stringify({
+      event: "portal_login_code_request_failed",
+      reason: failureReason
+    }));
     throw new Error("Apps Script rejected the login-code request.");
   } catch (error) {
+    console.error(JSON.stringify({
+      event: "portal_login_code_request_unavailable",
+      reason: portalAuthErrorCategory(error)
+    }));
     return jsonResponse(
       { status: "error", message: "The authentication service is temporarily unavailable. Check the Apps Script deployment and try again." },
       503
@@ -374,6 +459,8 @@ async function requestLoginCode(request, env) {
 
 async function verifyLoginCode(request, env) {
   if (!sameOriginPost(request)) return jsonResponse({ status: "error", message: "Request rejected." }, 403);
+  const rateLimitResponse = await authRateLimitResponse(request, env, "verify-code");
+  if (rateLimitResponse) return rateLimitResponse;
   let body;
   try { body = await readJsonBody(request, 3000); }
   catch (error) { return jsonResponse({ status: "error", message: "Invalid request." }, 400); }
@@ -444,6 +531,9 @@ async function backendAction(request, env) {
   if (ADMIN_ONLY_ACTIONS.has(action) && session.role !== "admin") {
     return jsonResponse({ status: "error", message: "Administrator access is required." }, 403);
   }
+  if (OWNER_ONLY_ACTIONS.has(action) && session.role !== "owner") {
+    return jsonResponse({ status: "error", message: "Owner access is required." }, 403);
+  }
 
   const params = body.params && typeof body.params === "object" && !Array.isArray(body.params)
     ? Object.assign({}, body.params)
@@ -481,6 +571,9 @@ async function servePortalAsset(pathname, request, env) {
 
   if (path === "admin.html" && session.role !== "admin") {
     return Response.redirect(new URL("/owner.html", request.url).toString(), 302);
+  }
+  if (path === "owner.html" && session.role !== "owner") {
+    return Response.redirect(new URL("/admin.html", request.url).toString(), 302);
   }
 
   const upstream = await fetch(REPOSITORY_RAW_BASE + path, {
