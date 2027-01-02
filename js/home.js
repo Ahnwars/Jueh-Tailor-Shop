@@ -385,6 +385,7 @@ function setupRoster() {
   const summaryEl = document.getElementById('roster-summary');
   const errorEl = document.getElementById('roster-error');
   const quantityEl = document.getElementById('quantity');
+  const sizeBreakdownEl = document.getElementById('sizes');
 
   function sizeOptions() {
     function opts(list) {
@@ -427,6 +428,13 @@ function setupRoster() {
 
   function refresh() {
     headEl.classList.toggle('hidden', !rowsEl.children.length);
+    Array.prototype.forEach.call(rowsEl.querySelectorAll('.roster-row'), function (row, index) {
+      const player = index + 1;
+      row.querySelector('.r-name').setAttribute('aria-label', 'Player ' + player + ' name on jersey');
+      row.querySelector('.r-num').setAttribute('aria-label', 'Player ' + player + ' jersey number');
+      row.querySelector('.r-size').setAttribute('aria-label', 'Player ' + player + ' size');
+      row.querySelector('.r-remove').setAttribute('aria-label', 'Remove player ' + player);
+    });
     const rows = read();
     if (!rows.length) { summaryEl.textContent = ''; errorEl.textContent = ''; return; }
     rows.forEach(function (r) {
@@ -447,13 +455,26 @@ function setupRoster() {
       seen[r.number] = true;
     });
 
+    const warnings = [];
+    if (dupes.length) warnings.push('Jersey number ' + dupes.join(', ') + ' is used more than once.');
+    const requestedQuantity = Number(quantityEl.value);
+    if (Number.isInteger(requestedQuantity) && requestedQuantity > 0 && rows.length !== requestedQuantity) {
+      warnings.push('The order quantity is ' + requestedQuantity + ', but the roster lists ' + rows.length + ' players. Check whether extra pieces are needed.');
+    }
+    if (sizeBreakdownEl && sizeBreakdownEl.value.trim()) {
+      warnings.push('You entered both a size breakdown and a player roster. Check that the two sets of sizes agree.');
+    }
     summaryEl.innerHTML = '<strong>' + rows.length + ' player' + (rows.length !== 1 ? 's' : '') + '</strong>' +
       (summaryText() ? ' · ' + escapeHtml(summaryText()) : '') +
-      (dupes.length ? ' <span class="warn">Note: number ' + dupes.map(escapeHtml).join(', ') + ' is used more than once.</span>' : '');
+      warnings.map(function (warning) {
+        return ' <span class="warn">' + escapeHtml(warning) + '</span>';
+      }).join('');
   }
 
   rowsEl.addEventListener('input', refresh);
   rowsEl.addEventListener('change', refresh);
+  quantityEl.addEventListener('input', refresh);
+  sizeBreakdownEl.addEventListener('input', refresh);
   rowsEl.addEventListener('click', function (event) {
     const remove = event.target.closest('.r-remove');
     if (!remove) return;
