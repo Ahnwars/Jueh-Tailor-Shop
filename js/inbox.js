@@ -52,7 +52,7 @@ Inbox.prototype.build = function () {
             '<div class="inbox-who"></div></div>' +
           '<div class="chat-thread" aria-live="polite"></div>' +
           '<div class="chat-compose">' +
-            '<textarea class="chat-input" rows="2" maxlength="1000" placeholder="Write a reply…"></textarea>' +
+            '<textarea class="chat-input" rows="2" maxlength="1000" aria-label="Reply to customer" placeholder="Write a reply…"></textarea>' +
             '<button type="button" class="btn-save chat-send" data-act="inbox-send">Send</button></div>' +
           '<div class="chat-error error-text"></div>' +
         '</div>' +
